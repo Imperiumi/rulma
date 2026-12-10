@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import fi.sakky.wilmafast.ui.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -358,228 +359,211 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     },
-                    bottomBar = {
-                        NavigationBar {
-                            NavigationBarItem(
-                                selected = selectedTab == 0,
-                                onClick = { selectedTab = 0 },
-                                label = { Text("Schedule") },
-                                icon = {}
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == 1,
-                                onClick = { selectedTab = 1 },
-                                label = { Text("Messages (${data.messages.size})") },
-                                icon = {}
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == 2,
-                                onClick = { selectedTab = 2 },
-                                label = { Text("Exams (${data.exams.size})") },
-                                icon = {}
-                            )
-                        }
-                    }
                 ) { pad ->
-                    Column(
+                    RulmaMainPagerScreen(
+                        selectedTab = selectedTab,
+                        onSelectedTabChange = { selectedTab = it },
+                        messagesCount = data.messages.size,
+                        examsCount = data.exams.size,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(pad)
-                    ) {
-                        when (selectedTab) {
-                            0 -> {
+                            .padding(pad),
+                        scheduleContent = {
+                            Column(modifier = Modifier.fillMaxSize()) {
                                 if (availableDates.isNotEmpty()) {
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        items(availableDates) { date ->
-                                            FilterChip(
-                                                selected = date == selectedDate,
-                                                onClick = { selectedDate = date },
-                                                label = { Text(formatDateChip(date)) }
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                }
+                                                                    LazyRow(
+                                                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                                    ) {
+                                                                        items(availableDates) { date ->
+                                                                            FilterChip(
+                                                                                selected = date == selectedDate,
+                                                                                onClick = { selectedDate = date },
+                                                                                label = { Text(formatDateChip(date)) }
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                    Spacer(Modifier.height(8.dp))
+                                                                }
 
-                                val dayLessons = data.lessons.filter { it.date == selectedDate }
-                                if (dayLessons.isEmpty()) {
-                                    Box(Modifier.fillMaxSize().padding(24.dp)) {
-                                        Text(
-                                            "No classes on ${formatDateChip(selectedDate)}.",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                } else {
-                                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                        items(dayLessons) { c ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.Top
-                                            ) {
-                                                Column(modifier = Modifier.width(68.dp)) {
-                                                    Text(
-                                                        c.start,
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
-                                                    Text(
-                                                        c.end,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                                Spacer(Modifier.width(12.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        c.name,
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                        fontWeight = FontWeight.Medium
-                                                    )
-                                                    val meta = listOf(c.room, c.teacher)
-                                                        .filter { it.isNotEmpty() }
-                                                        .joinToString(" · ")
-                                                    if (meta.isNotEmpty()) {
-                                                        Spacer(Modifier.height(2.dp))
-                                                        Text(
-                                                            meta,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                                        }
-                                    }
-                                }
+                                                                val dayLessons = data.lessons.filter { it.date == selectedDate }
+                                                                if (dayLessons.isEmpty()) {
+                                                                    Box(Modifier.fillMaxSize().padding(24.dp)) {
+                                                                        Text(
+                                                                            "No classes on ${formatDateChip(selectedDate)}.",
+                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                        )
+                                                                    }
+                                                                } else {
+                                                                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                                                        items(dayLessons) { c ->
+                                                                            Row(
+                                                                                modifier = Modifier
+                                                                                    .fillMaxWidth()
+                                                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                                                verticalAlignment = Alignment.Top
+                                                                            ) {
+                                                                                Column(modifier = Modifier.width(68.dp)) {
+                                                                                    Text(
+                                                                                        c.start,
+                                                                                        style = MaterialTheme.typography.titleSmall,
+                                                                                        fontWeight = FontWeight.SemiBold,
+                                                                                        color = MaterialTheme.colorScheme.primary
+                                                                                    )
+                                                                                    Text(
+                                                                                        c.end,
+                                                                                        style = MaterialTheme.typography.bodySmall,
+                                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                                    )
+                                                                                }
+                                                                                Spacer(Modifier.width(12.dp))
+                                                                                Column(modifier = Modifier.weight(1f)) {
+                                                                                    Text(
+                                                                                        c.name,
+                                                                                        style = MaterialTheme.typography.bodyLarge,
+                                                                                        fontWeight = FontWeight.Medium
+                                                                                    )
+                                                                                    val meta = listOf(c.room, c.teacher)
+                                                                                        .filter { it.isNotEmpty() }
+                                                                                        .joinToString(" · ")
+                                                                                    if (meta.isNotEmpty()) {
+                                                                                        Spacer(Modifier.height(2.dp))
+                                                                                        Text(
+                                                                                            meta,
+                                                                                            style = MaterialTheme.typography.bodySmall,
+                                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                                        )
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                                                        }
+                                                                    }
+                                                                }
                             }
-
-                            1 -> {
+                        },
+                        messagesContent = {
+                            Column(modifier = Modifier.fillMaxSize()) {
                                 if (data.messages.isEmpty()) {
-                                    Box(Modifier.fillMaxSize().padding(24.dp)) {
-                                        Text(
-                                            "No messages found.",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                } else {
-                                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                        items(data.messages, key = { it.id }) { msg ->
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clickable { openMessage(msg) }
-                                                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween
-                                                ) {
-                                                    Text(
-                                                        if (msg.unread) "• ${msg.subject}" else msg.subject,
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        fontWeight = if (msg.unread) FontWeight.Bold else FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                                    )
-                                                    if (msg.date.isNotEmpty()) {
-                                                        Text(
-                                                            msg.date,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-                                                }
-                                                if (msg.sender.isNotEmpty()) {
-                                                    Spacer(Modifier.height(3.dp))
-                                                    Text(
-                                                        msg.sender,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
-                                                }
-                                                if (msg.body.isNotEmpty()) {
-                                                    Spacer(Modifier.height(4.dp))
-                                                    Text(
-                                                        msg.body,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        maxLines = 2,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                                        }
-                                    }
-                                }
+                                                                    Box(Modifier.fillMaxSize().padding(24.dp)) {
+                                                                        Text(
+                                                                            "No messages found.",
+                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                        )
+                                                                    }
+                                                                } else {
+                                                                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                                                        items(data.messages, key = { it.id }) { msg ->
+                                                                            Column(
+                                                                                modifier = Modifier
+                                                                                    .fillMaxWidth()
+                                                                                    .clickable { openMessage(msg) }
+                                                                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                                                                            ) {
+                                                                                Row(
+                                                                                    modifier = Modifier.fillMaxWidth(),
+                                                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                                                ) {
+                                                                                    Text(
+                                                                                        if (msg.unread) "• ${msg.subject}" else msg.subject,
+                                                                                        style = MaterialTheme.typography.titleSmall,
+                                                                                        fontWeight = if (msg.unread) FontWeight.Bold else FontWeight.SemiBold,
+                                                                                        maxLines = 1,
+                                                                                        overflow = TextOverflow.Ellipsis,
+                                                                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                                                                    )
+                                                                                    if (msg.date.isNotEmpty()) {
+                                                                                        Text(
+                                                                                            msg.date,
+                                                                                            style = MaterialTheme.typography.labelSmall,
+                                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                                        )
+                                                                                    }
+                                                                                }
+                                                                                if (msg.sender.isNotEmpty()) {
+                                                                                    Spacer(Modifier.height(3.dp))
+                                                                                    Text(
+                                                                                        msg.sender,
+                                                                                        style = MaterialTheme.typography.bodySmall,
+                                                                                        color = MaterialTheme.colorScheme.primary
+                                                                                    )
+                                                                                }
+                                                                                if (msg.body.isNotEmpty()) {
+                                                                                    Spacer(Modifier.height(4.dp))
+                                                                                    Text(
+                                                                                        msg.body,
+                                                                                        style = MaterialTheme.typography.bodySmall,
+                                                                                        maxLines = 2,
+                                                                                        overflow = TextOverflow.Ellipsis,
+                                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                                    )
+                                                                                }
+                                                                            }
+                                                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                                                        }
+                                                                    }
+                                                                }
                             }
-
-                            else -> {
+                        },
+                        examsContent = {
+                            Column(modifier = Modifier.fillMaxSize()) {
                                 if (data.exams.isEmpty()) {
-                                    Box(Modifier.fillMaxSize().padding(24.dp)) {
-                                        Text(
-                                            "No exams cached yet.",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                } else {
-                                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                        items(data.exams) { ex ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                                    Text(
-                                                        ex.course,
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                        fontWeight = FontWeight.Medium
-                                                    )
-                                                    val info = listOf(ex.name, ex.date, ex.teacher)
-                                                        .filter { it.isNotEmpty() }
-                                                        .joinToString(" · ")
-                                                    if (info.isNotEmpty()) {
-                                                        Text(
-                                                            info,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-                                                }
-                                                Column(horizontalAlignment = Alignment.End) {
-                                                    Text(
-                                                        ex.grade,
-                                                        style = MaterialTheme.typography.titleLarge,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
-                                                    if (ex.verbal.isNotEmpty()) {
-                                                        Text(
-                                                            ex.verbal,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                                        }
-                                    }
-                                }
+                                                                    Box(Modifier.fillMaxSize().padding(24.dp)) {
+                                                                        Text(
+                                                                            "No exams cached yet.",
+                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                        )
+                                                                    }
+                                                                } else {
+                                                                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                                                        items(data.exams) { ex ->
+                                                                            Row(
+                                                                                modifier = Modifier
+                                                                                    .fillMaxWidth()
+                                                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                                                verticalAlignment = Alignment.CenterVertically
+                                                                            ) {
+                                                                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                                                                    Text(
+                                                                                        ex.course,
+                                                                                        style = MaterialTheme.typography.bodyLarge,
+                                                                                        fontWeight = FontWeight.Medium
+                                                                                    )
+                                                                                    val info = listOf(ex.name, ex.date, ex.teacher)
+                                                                                        .filter { it.isNotEmpty() }
+                                                                                        .joinToString(" · ")
+                                                                                    if (info.isNotEmpty()) {
+                                                                                        Text(
+                                                                                            info,
+                                                                                            style = MaterialTheme.typography.bodySmall,
+                                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                                        )
+                                                                                    }
+                                                                                }
+                                                                                Column(horizontalAlignment = Alignment.End) {
+                                                                                    Text(
+                                                                                        ex.grade,
+                                                                                        style = MaterialTheme.typography.titleLarge,
+                                                                                        fontWeight = FontWeight.Bold,
+                                                                                        color = MaterialTheme.colorScheme.primary
+                                                                                    )
+                                                                                    if (ex.verbal.isNotEmpty()) {
+                                                                                        Text(
+                                                                                            ex.verbal,
+                                                                                            style = MaterialTheme.typography.labelSmall,
+                                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                                        )
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                                                        }
+                                                                    }
+                                                                }
                             }
                         }
-                    }
+                    )
                 }
 
                 openedMessage?.let { msg ->

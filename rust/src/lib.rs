@@ -523,3 +523,5 @@ _ => "{}".to_string(),
 });
 env.new_string(out).unwrap().into_raw()
 }
+
+// Wilma cache JNI entrypoints

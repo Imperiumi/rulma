@@ -11,3 +11,5 @@ A Wilma client built for android with a Rust backend.
 
 ## Backend
 Rust source lives in `rust/` and compiles into `app/src/main/jniLibs/`.
+
+- Rust backend source: `rust/`

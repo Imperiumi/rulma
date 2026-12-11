@@ -90,7 +90,10 @@ async fn fetch_messages(client: &Client, base: &str) -> Value {
             if resp.status().is_success() {
                 if let Ok(text) = resp.text().await {
                     if let Ok(v) = serde_json::from_str::<Value>(&text) {
-                        if v.is_array() || v.get("Messages").is_some() || v.get("messages").is_some() {
+                        if v.is_array()
+                            || v.get("Messages").is_some()
+                            || v.get("messages").is_some()
+                        {
                             return v;
                         }
                     }
@@ -103,280 +106,543 @@ async fn fetch_messages(client: &Client, base: &str) -> Value {
 
 fn strip_html(input: &str) -> String {
     let mut with_breaks = input
-        .replace("<br>", "
-")
-        .replace("<br/>", "
-")
-        .replace("<br />", "
-")
-        .replace("</p>", "
+        .replace(
+            "<br>", "
+",
+        )
+        .replace(
+            "<br/>", "
+",
+        )
+        .replace(
+            "<br />", "
+",
+        )
+        .replace(
+            "</p>", "
 
-")
-        .replace("</div>", "
-")
-        .replace("</li>", "
-");
+",
+        )
+        .replace(
+            "</div>", "
+",
+        )
+        .replace(
+            "</li>", "
+",
+        );
 
     let mut out = String::with_capacity(with_breaks.len());
     let mut in_tag = false;
     for ch in with_breaks.chars() {
         match ch {
             '<' => in_tag = true,
-'>' => in_tag = false,
-_ if !in_tag => out.push(ch),
-_ => {}
-}
-}
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
 
-out = out
-.replace("&nbsp;", " ")
-.replace("&amp;", "&")
-.replace("&lt;", "<")
-.replace("&gt;", ">")
+    out = out
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
-.replace("&auml;", "ä")
-.replace("&Auml;", "Ä")
-.replace("&ouml;", "ö")
-.replace("&Ouml;", "Ö")
-.replace("&aring;", "å")
-.replace("&Aring;", "Å");
+        .replace("&auml;", "ä")
+        .replace("&Auml;", "Ä")
+        .replace("&ouml;", "ö")
+        .replace("&Ouml;", "Ö")
+        .replace("&aring;", "å")
+        .replace("&Aring;", "Å");
 
-while out.contains("
+    while out.contains(
+        "
 
 
-") {
-out = out.replace("
+",
+    ) {
+        out = out.replace(
+            "
 
 
 ", "
 
-");
-}
-out.trim().to_string()
+",
+        );
+    }
+    out.trim().to_string()
 }
 
 async fn login(client: &Client, base: &str, user: &str, pass: &str) -> Res<()> {
-let idx: Value = client
-.get(format!("{base}/index_json"))
-.send()
-.await?
-.json()
-.await?;
-let sid = idx["SessionID"].as_str().ok_or("no SessionID")?;
+    let idx: Value = client
+        .get(format!("{base}/index_json"))
+        .send()
+        .await?
+        .json()
+        .await?;
+    let sid = idx["SessionID"].as_str().ok_or("no SessionID")?;
 
-let res = client
-.post(format!("{base}/login"))
-.form(&[
-("Login", user),
-("Password", pass),
-("SESSIONID", sid),
-("returnpath", ""),
-])
-.send()
-.await?;
-if !res.status().is_success() {
-return Err(format!("login HTTP {}", res.status()).into());
-}
-Ok(())
+    let res = client
+        .post(format!("{base}/login"))
+        .form(&[
+            ("Login", user),
+            ("Password", pass),
+            ("SESSIONID", sid),
+            ("returnpath", ""),
+        ])
+        .send()
+        .await?;
+    if !res.status().is_success() {
+        return Err(format!("login HTTP {}", res.status()).into());
+    }
+    Ok(())
 }
 
 async fn refresh(dir: &str, raw_base: &str, user: &str, pass: &str) -> Res<Cache> {
-let base = normalize_base_url(raw_base);
-let old = load_cache(dir);
-let same_host = old.base_url.as_deref() == Some(base.as_str());
-let initial_cookie = if same_host { old.cookie.as_deref() } else { None };
+    let base = normalize_base_url(raw_base);
+    let old = load_cache(dir);
+    let same_host = old.base_url.as_deref() == Some(base.as_str());
+    let initial_cookie = if same_host {
+        old.cookie.as_deref()
+    } else {
+        None
+    };
 
-let (client, jar) = make_client(&base, initial_cookie)?;
+    let (client, jar) = make_client(&base, initial_cookie)?;
 
-let mut sched = if initial_cookie.is_some() {
-fetch_schedule(&client, &base).await?
-} else {
-None
-};
+    let mut sched = if initial_cookie.is_some() {
+        fetch_schedule(&client, &base).await?
+    } else {
+        None
+    };
 
-if sched.is_none() {
-login(&client, &base, user, pass).await?;
-sched = fetch_schedule(&client, &base).await?;
-}
-let schedule = sched.ok_or("login failed or no schedule")?;
-let messages = fetch_messages(&client, &base).await;
+    if sched.is_none() {
+        login(&client, &base, user, pass).await?;
+        sched = fetch_schedule(&client, &base).await?;
+    }
+    let schedule = sched.ok_or("login failed or no schedule")?;
+    let messages = fetch_messages(&client, &base).await;
 
-let url: Url = base.parse()?;
-let cookie = jar
-.cookies(&url)
-.and_then(|h| h.to_str().ok().map(String::from));
+    let url: Url = base.parse()?;
+    let cookie = jar
+        .cookies(&url)
+        .and_then(|h| h.to_str().ok().map(String::from));
 
-let new = Cache {
-cookie,
-base_url: Some(base),
-saved_at: Local::now().timestamp(),
-schedule,
-messages,
-message_bodies: if same_host { old.message_bodies } else { HashMap::new() },
-};
-save_cache(dir, &new)?;
-Ok(new)
-}
-
-async fn load_message_body(dir: &str, raw_base: &str, user: &str, pass: &str, msg_id: &str) -> Res<String> {
-let mut cache = load_cache(dir);
-if let Some(cached) = cache.message_bodies.get(msg_id) {
-if !cached.trim().is_empty() {
-return Ok(cached.clone());
-}
-}
-
-let base = normalize_base_url(raw_base);
-let (client, jar) = make_client(&base, cache.cookie.as_deref())?;
-
-let mut body_text = try_fetch_single_message(&client, &base, msg_id).await;
-if body_text.is_none() && !user.is_empty() && !pass.is_empty() {
-login(&client, &base, user, pass).await?;
-let url: Url = base.parse()?;
-cache.cookie = jar
-.cookies(&url)
-.and_then(|h| h.to_str().ok().map(String::from));
-body_text = try_fetch_single_message(&client, &base, msg_id).await;
+    let new = Cache {
+        cookie,
+        base_url: Some(base),
+        saved_at: Local::now().timestamp(),
+        schedule,
+        messages,
+        message_bodies: if same_host {
+            old.message_bodies
+        } else {
+            HashMap::new()
+        },
+    };
+    save_cache(dir, &new)?;
+    Ok(new)
 }
 
-let text = body_text.ok_or("Could not load message content")?;
-cache.message_bodies.insert(msg_id.to_string(), text.clone());
-let _ = save_cache(dir, &cache);
-Ok(text)
+async fn load_message_body(
+    dir: &str,
+    raw_base: &str,
+    user: &str,
+    pass: &str,
+    msg_id: &str,
+) -> Res<String> {
+    let mut cache = load_cache(dir);
+    if let Some(cached) = cache.message_bodies.get(msg_id) {
+        if !cached.trim().is_empty() {
+            return Ok(cached.clone());
+        }
+    }
+
+    let base = normalize_base_url(raw_base);
+    let (client, jar) = make_client(&base, cache.cookie.as_deref())?;
+
+    let mut body_text = try_fetch_single_message(&client, &base, msg_id).await;
+    if body_text.is_none() && !user.is_empty() && !pass.is_empty() {
+        login(&client, &base, user, pass).await?;
+        let url: Url = base.parse()?;
+        cache.cookie = jar
+            .cookies(&url)
+            .and_then(|h| h.to_str().ok().map(String::from));
+        body_text = try_fetch_single_message(&client, &base, msg_id).await;
+    }
+
+    let text = body_text.ok_or("Could not load message content")?;
+    cache
+        .message_bodies
+        .insert(msg_id.to_string(), text.clone());
+    let _ = save_cache(dir, &cache);
+    Ok(text)
 }
 
 async fn try_fetch_single_message(client: &Client, base: &str, msg_id: &str) -> Option<String> {
-for path in [
-format!("/messages/{msg_id}"),
-format!("/messages/read/{msg_id}"),
-format!("/messages/{msg_id}?format=json"),
-] {
-let Ok(resp) = client.get(format!("{base}{path}")).send().await else {
-continue;
-};
-if !resp.status().is_success() {
-continue;
-}
-let Ok(raw) = resp.text().await else {
-continue;
-};
-if let Ok(v) = serde_json::from_str::<Value>(&raw) {
-let target = v
-.get("Messages")
-.and_then(|m| m.as_array())
-.and_then(|a| a.first())
-.or_else(|| v.get("messages").and_then(|m| m.as_array()).and_then(|a| a.first()))
-.unwrap_or(&v);
+    for path in [
+        format!("/messages/{msg_id}"),
+        format!("/messages/read/{msg_id}"),
+        format!("/messages/{msg_id}?format=json"),
+    ] {
+        let Ok(resp) = client.get(format!("{base}{path}")).send().await else {
+            continue;
+        };
+        if !resp.status().is_success() {
+            continue;
+        }
+        let Ok(raw) = resp.text().await else {
+            continue;
+        };
+        if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+            let target = v
+                .get("Messages")
+                .and_then(|m| m.as_array())
+                .and_then(|a| a.first())
+                .or_else(|| {
+                    v.get("messages")
+                        .and_then(|m| m.as_array())
+                        .and_then(|a| a.first())
+                })
+                .unwrap_or(&v);
 
-let content = first_str(
-target,
-&[
-"ContentHtml",
-"Content",
-"content",
-"Body",
-"body",
-"Text",
-"text",
-"Message",
-"message",
-],
-);
-if !content.is_empty() {
-return Some(strip_html(&content));
-}
-}
-}
-None
+            let content = first_str(
+                target,
+                &[
+                    "ContentHtml",
+                    "Content",
+                    "content",
+                    "Body",
+                    "body",
+                    "Text",
+                    "text",
+                    "Message",
+                    "message",
+                ],
+            );
+            if !content.is_empty() {
+                return Some(strip_html(&content));
+            }
+        }
+    }
+    None
 }
 
 fn sort_key(v: &Value) -> i64 {
-v.as_str()
-.map(|s| {
-let mut p = s.split(":").map(|x| x.parse::<i64>().unwrap_or(0));
-p.next().unwrap_or(0) * 60 + p.next().unwrap_or(0)
-})
-.unwrap_or(0)
+    v.as_str()
+        .map(|s| {
+            let mut p = s.split(":").map(|x| x.parse::<i64>().unwrap_or(0));
+            p.next().unwrap_or(0) * 60 + p.next().unwrap_or(0)
+        })
+        .unwrap_or(0)
 }
 
 fn first_str(v: &Value, keys: &[&str]) -> String {
-for k in keys {
-if let Some(s) = v.get(*k).and_then(|x| x.as_str()) {
-let t = s.trim();
-if !t.is_empty() {
-return t.to_string();
-}
-}
-}
-String::new()
+    for k in keys {
+        if let Some(s) = v.get(*k).and_then(|x| x.as_str()) {
+            let t = s.trim();
+            if !t.is_empty() {
+                return t.to_string();
+            }
+        }
+    }
+    String::new()
 }
 
 fn extract_id(v: &Value, fallback_idx: usize) -> String {
-for k in ["Id", "id", "ID", "MessageId"] {
-if let Some(val) = v.get(k) {
-if let Some(s) = val.as_str() {
-if !s.trim().is_empty() {
-return s.trim().to_string();
+    for k in ["Id", "id", "ID", "MessageId"] {
+        if let Some(val) = v.get(k) {
+            if let Some(s) = val.as_str() {
+                if !s.trim().is_empty() {
+                    return s.trim().to_string();
+                }
+            } else if let Some(n) = val.as_i64() {
+                return n.to_string();
+            }
+        }
+    }
+    format!("idx_{fallback_idx}")
 }
-} else if let Some(n) = val.as_i64() {
-return n.to_string();
+
+#[derive(Clone, Default)]
+struct HomeworkInfo {
+    date: String,
+    text: String,
 }
+
+#[derive(Clone, Default)]
+struct NoteInfo {
+    date: String,
+    topic: String,
+    note: String,
+    teacher: String,
 }
+
+#[derive(Clone, Default)]
+struct CourseInfo {
+    name: String,
+    code: String,
+    teachers: Vec<String>,
+    homework: Vec<HomeworkInfo>,
+    notes: Vec<NoteInfo>,
 }
-format!("idx_{fallback_idx}")
+
+/// Normalize "YYYY-MM-DD" (optionally followed by time) and "D.M.YYYY" to ISO.
+fn normalize_date(raw: &str) -> String {
+    let t = raw.trim();
+    if t.len() >= 10 && t.as_bytes()[4] == b'-' && t.as_bytes()[7] == b'-' {
+        if let Some(head) = t.get(..10) {
+            return head.to_string();
+        }
+    }
+    let mut parts = t.split('.');
+    if let (Some(d), Some(m), Some(y)) = (parts.next(), parts.next(), parts.next()) {
+        let day = d.trim().parse::<u32>();
+        let month = m.trim().parse::<u32>();
+        let year = y.trim().get(..4).and_then(|s| s.parse::<u32>().ok());
+        if let (Ok(day), Ok(month), Some(year)) = (day, month, year) {
+            if (1..=31).contains(&day) && (1..=12).contains(&month) {
+                return format!("{year:04}-{month:02}-{day:02}");
+            }
+        }
+    }
+    t.to_string()
+}
+
+fn string_list(v: &Value, key: &str, name_key: &str, code_key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(|x| x.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    let name = item
+                        .get(name_key)
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    let code = item
+                        .get(code_key)
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    let chosen = if name.is_empty() { code } else { name };
+                    if chosen.is_empty() {
+                        None
+                    } else {
+                        Some(chosen.to_string())
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Index the overview's `Groups` by course/group id, including homework and diary.
+fn build_course_index(schedule: &Value) -> HashMap<i64, CourseInfo> {
+    let mut index = HashMap::new();
+    let Some(groups) = schedule.get("Groups").and_then(|g| g.as_array()) else {
+        return index;
+    };
+    for group in groups {
+        let Some(id) = group.get("Id").and_then(|v| v.as_i64()) else {
+            continue;
+        };
+        let text = |key: &str| {
+            group
+                .get(key)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        };
+        let homework = group
+            .get("Homework")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|hw| {
+                        let text = hw
+                            .get("Homework")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .replace("\r\n", "\n");
+                        let text = text.trim();
+                        if text.is_empty() {
+                            return None;
+                        }
+                        Some(HomeworkInfo {
+                            date: normalize_date(
+                                hw.get("Date").and_then(|v| v.as_str()).unwrap_or(""),
+                            ),
+                            text: text.to_string(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let notes = group
+            .get("Diary")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|entry| {
+                        let topic = entry
+                            .get("Lesson")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        let note = entry
+                            .get("Note")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        if topic.is_empty() && note.is_empty() {
+                            return None;
+                        }
+                        let teacher_name = entry
+                            .get("TeacherName")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim();
+                        let teacher_code = entry
+                            .get("TeacherCode")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim();
+                        Some(NoteInfo {
+                            date: normalize_date(
+                                entry.get("Date").and_then(|v| v.as_str()).unwrap_or(""),
+                            ),
+                            topic,
+                            note,
+                            teacher: if teacher_name.is_empty() {
+                                teacher_code.to_string()
+                            } else {
+                                teacher_name.to_string()
+                            },
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        index.insert(
+            id,
+            CourseInfo {
+                name: text("CourseName"),
+                code: text("CourseCode"),
+                teachers: string_list(group, "Teachers", "TeacherName", "TeacherCode"),
+                homework,
+                notes,
+            },
+        );
+    }
+    index
 }
 
 fn format_overview_json(c: &Cache) -> String {
-let mut lessons: Vec<Value> = Vec::new();
+    let courses = build_course_index(&c.schedule);
+    let mut lessons: Vec<Value> = Vec::new();
 
-if let Some(items) = c.schedule.get("Schedule").and_then(|s| s.as_array()) {
-for e in items {
-let g = e["Groups"].as_array().and_then(|g| g.first());
-let name = g
-.and_then(|g| g["FullCaption"].as_str().or_else(|| g["Caption"].as_str()))
-.unwrap_or("?");
-let room = g
-.and_then(|g| g["Rooms"].as_array())
-.and_then(|r| r.first())
-.and_then(|r| r["Caption"].as_str())
-.unwrap_or("");
-let teacher = g
-.and_then(|g| g["Teachers"].as_array())
-.and_then(|t| t.first())
-.and_then(|t| t["LongCaption"].as_str().or_else(|| t["Caption"].as_str()))
-.unwrap_or("");
+    if let Some(items) = c.schedule.get("Schedule").and_then(|s| s.as_array()) {
+        for e in items {
+            let group = e["Groups"].as_array().and_then(|g| g.first());
+            let group_id = group.and_then(|g| g["Id"].as_i64());
+            let course = group_id.and_then(|id| courses.get(&id));
+            let name = group
+                .and_then(|g| g["FullCaption"].as_str().or_else(|| g["Caption"].as_str()))
+                .or_else(|| course.map(|c| c.name.as_str()).filter(|s| !s.is_empty()))
+                .unwrap_or("?");
+            let course_code = group
+                .and_then(|g| g["ShortCaption"].as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| course.map(|c| c.code.clone()).filter(|s| !s.is_empty()))
+                .unwrap_or_default();
+            let room = group
+                .and_then(|g| g["Rooms"].as_array())
+                .map(|rooms| {
+                    rooms
+                        .iter()
+                        .filter_map(|r| r["Caption"].as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            let schedule_teachers = group
+                .map(|g| string_list(g, "Teachers", "LongCaption", "Caption"))
+                .unwrap_or_default();
+            let teacher = if schedule_teachers.is_empty() {
+                course.map(|c| c.teachers.join(", ")).unwrap_or_default()
+            } else {
+                schedule_teachers.join(", ")
+            };
 
-if let Some(dates) = e["DateArray"].as_array() {
-for d in dates {
-if let Some(date_str) = d.as_str() {
-lessons.push(json!({
-"date": date_str,
-"day": e["Day"].as_i64().unwrap_or(0),
-"start": e["Start"].as_str().unwrap_or(""),
-"end": e["End"].as_str().unwrap_or(""),
-"name": name,
-"room": room,
-"teacher": teacher,
-}));
-}
-}
-}
-}
-}
+            if let Some(dates) = e["DateArray"].as_array() {
+                for d in dates {
+                    if let Some(date_str) = d.as_str() {
+                        let date_key = normalize_date(date_str);
+                        let homework: Vec<String> = course
+                            .map(|c| {
+                                c.homework
+                                    .iter()
+                                    .filter(|hw| hw.date == date_key)
+                                    .map(|hw| hw.text.clone())
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let notes: Vec<Value> = course
+                            .map(|c| {
+                                c.notes
+                                    .iter()
+                                    .filter(|n| n.date == date_key)
+                                    .map(|n| {
+                                        json!({
+                                            "topic": n.topic,
+                                            "note": n.note,
+                                            "teacher": n.teacher,
+                                        })
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        lessons.push(json!({
+                            "date": date_str,
+                            "day": e["Day"].as_i64().unwrap_or(0),
+                            "start": e["Start"].as_str().unwrap_or(""),
+                            "end": e["End"].as_str().unwrap_or(""),
+                            "name": name,
+                            "courseCode": course_code,
+                            "room": room,
+                            "teacher": teacher,
+                            "homework": homework,
+                            "notes": notes,
+                        }));
+                    }
+                }
+            }
+        }
+    }
 
-lessons.sort_by(|a, b| {
-let da = a["date"].as_str().unwrap_or("");
-let db = b["date"].as_str().unwrap_or("");
-da.cmp(db).then_with(|| sort_key(&a["start"]).cmp(&sort_key(&b["start"])))
-});
+    lessons.sort_by(|a, b| {
+        let da = a["date"].as_str().unwrap_or("");
+        let db = b["date"].as_str().unwrap_or("");
+        da.cmp(db)
+            .then_with(|| sort_key(&a["start"]).cmp(&sort_key(&b["start"])))
+    });
 
-let exams: Vec<Value> = c
-.schedule
-.get("Exams")
-.and_then(|ex| ex.as_array())
-.map(|arr| {
-arr.iter()
+    let exams: Vec<Value> = c
+        .schedule
+        .get("Exams")
+        .and_then(|ex| ex.as_array())
+        .map(|arr| {
+            arr.iter()
 .map(|ex| {
 let teacher = ex["Teachers"]
 .as_array()
@@ -393,22 +659,22 @@ json!({
 })
 })
 .collect()
-})
-.unwrap_or_default();
+        })
+        .unwrap_or_default();
 
-let raw_msg_arr = if let Some(arr) = c.messages.as_array() {
-Some(arr.as_slice())
-} else if let Some(arr) = c.messages.get("Messages").and_then(|m| m.as_array()) {
-Some(arr.as_slice())
-} else if let Some(arr) = c.messages.get("messages").and_then(|m| m.as_array()) {
-Some(arr.as_slice())
-} else {
-None
-};
+    let raw_msg_arr = if let Some(arr) = c.messages.as_array() {
+        Some(arr.as_slice())
+    } else if let Some(arr) = c.messages.get("Messages").and_then(|m| m.as_array()) {
+        Some(arr.as_slice())
+    } else if let Some(arr) = c.messages.get("messages").and_then(|m| m.as_array()) {
+        Some(arr.as_slice())
+    } else {
+        None
+    };
 
-let messages: Vec<Value> = raw_msg_arr
-.map(|arr| {
-arr.iter()
+    let messages: Vec<Value> = raw_msg_arr
+        .map(|arr| {
+            arr.iter()
 .enumerate()
 .map(|(i, m)| {
 let id = extract_id(m, i);
@@ -439,89 +705,183 @@ json!({
 })
 })
 .collect()
-})
-.unwrap_or_default();
+        })
+        .unwrap_or_default();
 
-json!({
-"base_url": c.base_url.clone().unwrap_or_else(|| "https://sakky.inschool.fi".to_string()),
-"lessons": lessons,
-"exams": exams,
-"messages": messages,
-})
-.to_string()
+    json!({
+    "base_url": c.base_url.clone().unwrap_or_else(|| "https://sakky.inschool.fi".to_string()),
+    "lessons": lessons,
+    "exams": exams,
+    "messages": messages,
+    })
+    .to_string()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_getCachedOverview(
-mut env: JNIEnv,
-_class: JClass,
-cache_dir: JString,
+    mut env: JNIEnv,
+    _class: JClass,
+    cache_dir: JString,
 ) -> jstring {
-let dir: String = env.get_string(&cache_dir).map(Into::into).unwrap_or_default();
-let out = format_overview_json(&load_cache(&dir));
-env.new_string(out).unwrap().into_raw()
+    let dir: String = env
+        .get_string(&cache_dir)
+        .map(Into::into)
+        .unwrap_or_default();
+    let out = format_overview_json(&load_cache(&dir));
+    env.new_string(out).unwrap().into_raw()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_refreshOverview(
-mut env: JNIEnv,
-_class: JClass,
-cache_dir: JString,
-base_url: JString,
-user: JString,
-pass: JString,
+    mut env: JNIEnv,
+    _class: JClass,
+    cache_dir: JString,
+    base_url: JString,
+    user: JString,
+    pass: JString,
 ) -> jstring {
-let dir: String = env.get_string(&cache_dir).map(Into::into).unwrap_or_default();
-let b: String = env.get_string(&base_url).map(Into::into).unwrap_or_default();
-let u: String = env.get_string(&user).map(Into::into).unwrap_or_default();
-let p: String = env.get_string(&pass).map(Into::into).unwrap_or_default();
+    let dir: String = env
+        .get_string(&cache_dir)
+        .map(Into::into)
+        .unwrap_or_default();
+    let b: String = env
+        .get_string(&base_url)
+        .map(Into::into)
+        .unwrap_or_default();
+    let u: String = env.get_string(&user).map(Into::into).unwrap_or_default();
+    let p: String = env.get_string(&pass).map(Into::into).unwrap_or_default();
 
-let rt = tokio::runtime::Runtime::new().unwrap();
-let out = match rt.block_on(refresh(&dir, &b, &u, &p)) {
-Ok(fresh) => format_overview_json(&fresh),
-Err(e) => json!({ "error": e.to_string() }).to_string(),
-};
-env.new_string(out).unwrap().into_raw()
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let out = match rt.block_on(refresh(&dir, &b, &u, &p)) {
+        Ok(fresh) => format_overview_json(&fresh),
+        Err(e) => json!({ "error": e.to_string() }).to_string(),
+    };
+    env.new_string(out).unwrap().into_raw()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_getMessageBody(
-mut env: JNIEnv,
-_class: JClass,
-cache_dir: JString,
-base_url: JString,
-user: JString,
-pass: JString,
-msg_id: JString,
+    mut env: JNIEnv,
+    _class: JClass,
+    cache_dir: JString,
+    base_url: JString,
+    user: JString,
+    pass: JString,
+    msg_id: JString,
 ) -> jstring {
-let dir: String = env.get_string(&cache_dir).map(Into::into).unwrap_or_default();
-let b: String = env.get_string(&base_url).map(Into::into).unwrap_or_default();
-let u: String = env.get_string(&user).map(Into::into).unwrap_or_default();
-let p: String = env.get_string(&pass).map(Into::into).unwrap_or_default();
-let id: String = env.get_string(&msg_id).map(Into::into).unwrap_or_default();
+    let dir: String = env
+        .get_string(&cache_dir)
+        .map(Into::into)
+        .unwrap_or_default();
+    let b: String = env
+        .get_string(&base_url)
+        .map(Into::into)
+        .unwrap_or_default();
+    let u: String = env.get_string(&user).map(Into::into).unwrap_or_default();
+    let p: String = env.get_string(&pass).map(Into::into).unwrap_or_default();
+    let id: String = env.get_string(&msg_id).map(Into::into).unwrap_or_default();
 
-let rt = tokio::runtime::Runtime::new().unwrap();
-let out = match rt.block_on(load_message_body(&dir, &b, &u, &p, &id)) {
-Ok(body) => json!({ "body": body }).to_string(),
-Err(e) => json!({ "error": e.to_string() }).to_string(),
-};
-env.new_string(out).unwrap().into_raw()
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let out = match rt.block_on(load_message_body(&dir, &b, &u, &p, &id)) {
+        Ok(body) => json!({ "body": body }).to_string(),
+        Err(e) => json!({ "error": e.to_string() }).to_string(),
+    };
+    env.new_string(out).unwrap().into_raw()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_fetchWilmaServers(
-env: JNIEnv,
-_class: JClass,
+    env: JNIEnv,
+    _class: JClass,
 ) -> jstring {
-let rt = tokio::runtime::Runtime::new().unwrap();
-let out = rt.block_on(async {
-let resp = reqwest::get("https://www.starsoft.fi/wilmat/wilmat.json").await;
-match resp {
-Ok(r) if r.status().is_success() => r.text().await.unwrap_or_else(|_| "{}".to_string()),
-_ => "{}".to_string(),
-}
-});
-env.new_string(out).unwrap().into_raw()
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let out = rt.block_on(async {
+        let resp = reqwest::get("https://www.starsoft.fi/wilmat/wilmat.json").await;
+        match resp {
+            Ok(r) if r.status().is_success() => r.text().await.unwrap_or_else(|_| "{}".to_string()),
+            _ => "{}".to_string(),
+        }
+    });
+    env.new_string(out).unwrap().into_raw()
 }
 
 // Wilma cache JNI entrypoints
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schedule_lessons_include_homework_and_notes() {
+        let schedule = json!({
+            "Schedule": [{
+                "Day": 1,
+                "Start": "08:00",
+                "End": "09:00",
+                "DateArray": ["2026-01-05"],
+                "Groups": [{
+                    "Id": 7,
+                    "ShortCaption": "ma1",
+                    "FullCaption": "Mathematics ma1",
+                    "Rooms": [{ "Caption": "A1" }],
+                    "Teachers": [{ "LongCaption": "Teacher One" }]
+                }]
+            }],
+            "Groups": [{
+                "Id": 7,
+                "CourseName": "Mathematics",
+                "CourseCode": "ma1",
+                "Homework": [
+                    { "Date": "2026-01-05", "Homework": "Exercises 1-3" },
+                    { "Date": "2026-01-06", "Homework": "Other day" }
+                ],
+                "Diary": [
+                    {
+                        "Date": "2026-01-05",
+                        "Lesson": "Fractions",
+                        "Note": "Covered chapter 2",
+                        "TeacherName": "Teacher One"
+                    }
+                ]
+            }]
+        });
+        let cache = Cache {
+            schedule,
+            ..Cache::default()
+        };
+
+        let parsed: Value = serde_json::from_str(&format_overview_json(&cache)).unwrap();
+        let lesson = &parsed["lessons"][0];
+
+        assert_eq!(lesson["courseCode"], "ma1");
+        assert_eq!(
+            lesson["homework"].as_array().unwrap(),
+            &[json!("Exercises 1-3")]
+        );
+        assert_eq!(lesson["notes"][0]["topic"], "Fractions");
+        assert_eq!(lesson["notes"][0]["note"], "Covered chapter 2");
+    }
+
+    #[test]
+    fn lessons_without_details_have_empty_lists() {
+        let schedule = json!({
+            "Schedule": [{
+                "Day": 2,
+                "Start": "10:00",
+                "End": "11:00",
+                "DateArray": ["2026-01-07"],
+                "Groups": [{ "Id": 9, "Caption": "History" }]
+            }]
+        });
+        let cache = Cache {
+            schedule,
+            ..Cache::default()
+        };
+
+        let parsed: Value = serde_json::from_str(&format_overview_json(&cache)).unwrap();
+        let lesson = &parsed["lessons"][0];
+
+        assert_eq!(lesson["homework"].as_array().unwrap().len(), 0);
+        assert_eq!(lesson["notes"].as_array().unwrap().len(), 0);
+    }
+}

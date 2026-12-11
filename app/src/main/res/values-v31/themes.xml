@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.WilmaFast" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowSplashScreenBackground">#D94616</item>
+        <item name="android:windowSplashScreenBackground">#C84B31</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/rulma_logo_raw</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">#D94616</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#C84B31</item>
     </style>
 </resources>

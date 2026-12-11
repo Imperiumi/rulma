@@ -11,3 +11,5 @@ target/
 # Rust build artifacts
 rust/target/
 app/src/main/jniLibs/
+*.apk
+*.idsig

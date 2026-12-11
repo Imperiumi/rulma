@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import fi.sakky.wilmafast.ui.*
+import fi.sakky.wilmafast.ui.theme.WilmaFastTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -12,7 +13,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -71,6 +75,12 @@ fun parseWilmaServers(raw: String): List<WilmaServer> {
     }
 }
 
+data class LessonNote(
+    val topic: String = "",
+    val note: String = "",
+    val teacher: String = ""
+)
+
 data class Lesson(
     val date: String,
     val day: Int,
@@ -78,7 +88,10 @@ data class Lesson(
     val end: String,
     val name: String,
     val room: String,
-    val teacher: String
+    val teacher: String,
+    val courseCode: String = "",
+    val homework: List<String> = emptyList(),
+    val notes: List<LessonNote> = emptyList()
 )
 
 data class Exam(
@@ -118,6 +131,23 @@ fun parseOverview(raw: String): OverviewData {
     val lessons = if (lessonsArr != null) {
         (0 until lessonsArr.length()).map { i ->
             val o = lessonsArr.getJSONObject(i)
+            val homeworkArr = o.optJSONArray("homework")
+            val homework = if (homeworkArr != null) {
+                (0 until homeworkArr.length()).mapNotNull { idx ->
+                    homeworkArr.optString(idx).takeIf { it.isNotBlank() }
+                }
+            } else emptyList()
+            val notesArr = o.optJSONArray("notes")
+            val notes = if (notesArr != null) {
+                (0 until notesArr.length()).mapNotNull { idx ->
+                    val n = notesArr.optJSONObject(idx) ?: return@mapNotNull null
+                    LessonNote(
+                        topic = n.optString("topic"),
+                        note = n.optString("note"),
+                        teacher = n.optString("teacher")
+                    )
+                }.filter { it.topic.isNotBlank() || it.note.isNotBlank() }
+            } else emptyList()
             Lesson(
                 date = o.optString("date"),
                 day = o.optInt("day"),
@@ -125,7 +155,10 @@ fun parseOverview(raw: String): OverviewData {
                 end = o.optString("end"),
                 name = o.optString("name"),
                 room = o.optString("room"),
-                teacher = o.optString("teacher")
+                teacher = o.optString("teacher"),
+                courseCode = o.optString("courseCode"),
+                homework = homework,
+                notes = notes
             )
         }
     } else emptyList()
@@ -204,7 +237,7 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
 
-            MaterialTheme(colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()) {
+            WilmaFastTheme(darkTheme = darkTheme) {
                 val scope = rememberCoroutineScope()
 
                 var baseUrl by remember {
@@ -226,6 +259,7 @@ class MainActivity : ComponentActivity() {
                 var selectedTab by remember { mutableIntStateOf(0) }
 
                 var openedMessage by remember { mutableStateOf<WilmaMessage?>(null) }
+                var openedLesson by remember { mutableStateOf<Lesson?>(null) }
                 var loadingMessageBody by remember { mutableStateOf(false) }
 
                 val todayIso = remember { LocalDate.now().toString() }
@@ -369,28 +403,36 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .padding(pad),
                         scheduleContent = {
+                            val dateChips = remember(availableDates) {
+                                availableDates.map { it to formatDateChip(it) }
+                            }
+                            val selectedDateLabel = remember(selectedDate) {
+                                formatDateChip(selectedDate)
+                            }
+                            val dayLessons = remember(data.lessons, selectedDate) {
+                                data.lessons.filter { it.date == selectedDate }
+                            }
                             Column(modifier = Modifier.fillMaxSize()) {
-                                if (availableDates.isNotEmpty()) {
+                                if (dateChips.isNotEmpty()) {
                                                                     LazyRow(
                                                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                                     ) {
-                                                                        items(availableDates) { date ->
+                                                                        items(dateChips, key = { it.first }) { (date, label) ->
                                                                             FilterChip(
                                                                                 selected = date == selectedDate,
                                                                                 onClick = { selectedDate = date },
-                                                                                label = { Text(formatDateChip(date)) }
+                                                                                label = { Text(label) }
                                                                             )
                                                                         }
                                                                     }
                                                                     Spacer(Modifier.height(8.dp))
                                                                 }
 
-                                                                val dayLessons = data.lessons.filter { it.date == selectedDate }
                                                                 if (dayLessons.isEmpty()) {
                                                                     Box(Modifier.fillMaxSize().padding(24.dp)) {
                                                                         Text(
-                                                                            "No classes on ${formatDateChip(selectedDate)}.",
+                                                                            "No classes on $selectedDateLabel.",
                                                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                                                         )
                                                                     }
@@ -400,6 +442,7 @@ class MainActivity : ComponentActivity() {
                                                                             Row(
                                                                                 modifier = Modifier
                                                                                     .fillMaxWidth()
+                                                                                    .clickable { openedLesson = c }
                                                                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                                                                 verticalAlignment = Alignment.Top
                                                                             ) {
@@ -435,6 +478,15 @@ class MainActivity : ComponentActivity() {
                                                                                         )
                                                                                     }
                                                                                 }
+                                                                                Icon(
+                                                                                    imageVector = Icons.Rounded.ChevronRight,
+                                                                                    contentDescription = "Lesson details",
+                                                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                                    modifier = Modifier
+                                                                                        .align(Alignment.CenterVertically)
+                                                                                        .padding(start = 8.dp)
+                                                                                        .size(18.dp)
+                                                                                )
                                                                             }
                                                                             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                                                                         }
@@ -609,6 +661,90 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                openedLesson?.let { lesson ->
+                    val lessonSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                    ModalBottomSheet(
+                        onDismissRequest = { openedLesson = null },
+                        sheetState = lessonSheetState
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                lesson.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (lesson.courseCode.isNotBlank()) {
+                                Text(
+                                    lesson.courseCode,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                listOf(formatDateChip(lesson.date), "${lesson.start}–${lesson.end}")
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val lessonMeta = listOf(lesson.room, lesson.teacher)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
+                            if (lessonMeta.isNotEmpty()) {
+                                Text(
+                                    lessonMeta,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            HorizontalDivider()
+                            LessonDetailsSection(
+                                title = "Homework · Läksyt",
+                                emptyText = "Ei merkittyjä läksyjä",
+                                isEmpty = lesson.homework.isEmpty()
+                            ) {
+                                lesson.homework.forEach { item ->
+                                    Text("• $item", style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                            LessonDetailsSection(
+                                title = "Lesson notes · Tuntimerkinnät",
+                                emptyText = "Ei tuntimerkintöjä",
+                                isEmpty = lesson.notes.isEmpty()
+                            ) {
+                                lesson.notes.forEach { note ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        if (note.topic.isNotBlank()) {
+                                            Text(
+                                                note.topic,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        if (note.note.isNotBlank()) {
+                                            Text(note.note, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                        if (note.teacher.isNotBlank()) {
+                                            Text(
+                                                note.teacher,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(24.dp))
+                        }
+                    }
+                }
+
                 if (showAccountSheet) {
                     var draftUrl by remember(baseUrl) { mutableStateOf(baseUrl) }
                     var serverQuery by remember { mutableStateOf("") }
@@ -703,6 +839,41 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LessonDetailsSection(
+    title: String,
+    emptyText: String,
+    isEmpty: Boolean,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            if (isEmpty) {
+                Text(
+                    emptyText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                content()
             }
         }
     }

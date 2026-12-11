@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -34,7 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +49,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 enum class RulmaTab(
@@ -75,8 +76,8 @@ fun RulmaMainPagerScreen(
         initialPage = selectedTab.coerceIn(0, tabs.lastIndex),
         pageCount = { tabs.size }
     )
-    val scope = rememberCoroutineScope()
 
+    // Only the "outside" tab changes (bottom bar taps) need to drive the pager.
     LaunchedEffect(selectedTab) {
         val clamped = selectedTab.coerceIn(0, tabs.lastIndex)
         if (pagerState.currentPage != clamped) {
@@ -84,14 +85,17 @@ fun RulmaMainPagerScreen(
         }
     }
 
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage != selectedTab) {
-            onSelectedTabChange(pagerState.currentPage)
+    // Report the page once a swipe has settled instead of while the fling is
+    // still running. Updating `selectedTab` mid-fling recomposes the whole
+    // scaffold (top bar, pager, all tab content), which is what caused the jank.
+    val latestSelectedTab by rememberUpdatedState(selectedTab)
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (page != latestSelectedTab) {
+                onSelectedTabChange(page)
+            }
         }
     }
-
-    val liveProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-        .coerceIn(0f, (tabs.size - 1).toFloat())
 
     Box(
         modifier = modifier
@@ -100,7 +104,11 @@ fun RulmaMainPagerScreen(
     ) {
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            // Keep all three tabs composed so a swipe never has to inflate a
+            // whole page (LazyColumn included) in the middle of the gesture.
+            beyondViewportPageCount = tabs.size - 1,
+            key = { tabs[it] }
         ) { page ->
             Box(
                 modifier = Modifier
@@ -117,16 +125,10 @@ fun RulmaMainPagerScreen(
 
         FloatingCutoutBottomBar(
             tabs = tabs,
-            currentPage = pagerState.currentPage,
-            liveProgress = liveProgress,
+            pagerState = pagerState,
             messagesCount = messagesCount,
             examsCount = examsCount,
-            onSelectTab = { index ->
-                onSelectedTabChange(index)
-                scope.launch {
-                    pagerState.animateScrollToPage(index)
-                }
-            },
+            onSelectTab = { index -> onSelectedTabChange(index) },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -138,8 +140,7 @@ fun RulmaMainPagerScreen(
 @Composable
 private fun FloatingCutoutBottomBar(
     tabs: List<RulmaTab>,
-    currentPage: Int,
-    liveProgress: Float,
+    pagerState: PagerState,
     messagesCount: Int,
     examsCount: Int,
     onSelectTab: (Int) -> Unit,
@@ -155,6 +156,10 @@ private fun FloatingCutoutBottomBar(
 
     val density = LocalDensity.current
 
+    // Reading currentPage here is fine: it flips only when a page boundary is
+    // crossed, not on every frame of the drag.
+    val activePage = pagerState.currentPage
+
     fun labelFor(tab: RulmaTab): String = when (tab) {
         RulmaTab.Schedule -> "Schedule"
         RulmaTab.Messages -> "Messages ($messagesCount)"
@@ -166,20 +171,27 @@ private fun FloatingCutoutBottomBar(
             .fillMaxWidth()
             .height(barHeight + 22.dp)
     ) {
-        val totalWidth = maxWidth
-        val tabWidth = totalWidth / tabs.size
-        val indicatorCenterX: Dp = tabWidth * (liveProgress + 0.5f)
+        val tabWidth = maxWidth / tabs.size
         val cutoutRadiusPx = with(density) { cutoutRadius.toPx() }
         val barTopOffsetPx = with(density) { 22.dp.toPx() }
         val barHeightPx = with(density) { barHeight.toPx() }
         val cornerRadiusPx = with(density) { 24.dp.toPx() }
+        val bubbleSizePx = with(density) { bubbleSize.toPx() }
+        val bubbleTopPx = with(density) { 4.dp.toPx() }
+        // Reused across frames to avoid allocating a new Path on every swipe frame.
+        val barPath = remember { Path() }
 
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(barHeight + 22.dp)
         ) {
-            val centerX = with(density) { indicatorCenterX.toPx() }
+            // Read the pager offset in the draw phase: it invalidates only this
+            // Canvas each frame, instead of recomposing the screen and bar.
+            val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                .coerceIn(0f, (tabs.size - 1).toFloat())
+            val centerX = (tabWidth * (progress + 0.5f)).toPx()
+
             val left = 0f
             val right = size.width
             val top = barTopOffsetPx
@@ -188,7 +200,8 @@ private fun FloatingCutoutBottomBar(
             val cutoutStart = (centerX - cutoutRadiusPx * 1.35f).coerceAtLeast(left + cornerRadiusPx)
             val cutoutEnd = (centerX + cutoutRadiusPx * 1.35f).coerceAtMost(right - cornerRadiusPx)
 
-            val path = Path().apply {
+            val path = barPath.apply {
+                reset()
                 moveTo(left, bottom - cornerRadiusPx)
                 arcTo(
                     rect = Rect(left, bottom - cornerRadiusPx * 2f, left + cornerRadiusPx * 2f, bottom),
@@ -251,7 +264,7 @@ private fun FloatingCutoutBottomBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEachIndexed { index, tab ->
-                val isSelected = index == currentPage
+                val isSelected = index == activePage
                 val iconLift by animateDpAsState(
                     targetValue = if (isSelected) (-4).dp else 0.dp,
                     animationSpec = spring(stiffness = 500f, dampingRatio = 0.75f),
@@ -295,15 +308,16 @@ private fun FloatingCutoutBottomBar(
             }
         }
 
-        val bubbleCenterPx = with(density) { indicatorCenterX.toPx() }
-        val bubbleSizePx = with(density) { bubbleSize.toPx() }
-        val bubbleTopPx = with(density) { 4.dp.toPx() }
-
         Surface(
             modifier = Modifier
+                // Read the pager offset in the layout phase so following the
+                // finger only re-lays out the bubble, without recomposition.
                 .offset {
+                    val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                        .coerceIn(0f, (tabs.size - 1).toFloat())
+                    val centerX = (tabWidth * (progress + 0.5f)).toPx()
                     IntOffset(
-                        x = (bubbleCenterPx - bubbleSizePx / 2f).roundToInt(),
+                        x = (centerX - bubbleSizePx / 2f).roundToInt(),
                         y = bubbleTopPx.roundToInt()
                     )
                 }
@@ -311,13 +325,13 @@ private fun FloatingCutoutBottomBar(
                 .shadow(elevation = 6.dp, shape = CircleShape)
                 .clip(CircleShape)
                 .clickable {
-                    onSelectTab(currentPage)
+                    onSelectTab(activePage)
                 },
             shape = CircleShape,
             color = activeBubbleColor
         ) {
             Box(contentAlignment = Alignment.Center) {
-                val activeTab = tabs[currentPage]
+                val activeTab = tabs[activePage]
                 Icon(
                     imageVector = activeTab.icon,
                     contentDescription = labelFor(activeTab),

@@ -7,4 +7,11 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!--
+      Background baked into rulma_logo_raw.png. The splash screen background and
+      the adaptive icon background must use this exact value, otherwise the
+      opaque icon bitmap shows as a slightly different colored rectangle.
+    -->
+    <color name="brand_red">#D34516</color>
 </resources>

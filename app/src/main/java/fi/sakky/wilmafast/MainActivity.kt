@@ -15,8 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -75,12 +73,14 @@ fun parseWilmaServers(raw: String): List<WilmaServer> {
     }
 }
 
+@Immutable
 data class LessonNote(
     val topic: String = "",
     val note: String = "",
     val teacher: String = ""
 )
 
+@Immutable
 data class Lesson(
     val date: String,
     val day: Int,
@@ -94,6 +94,7 @@ data class Lesson(
     val notes: List<LessonNote> = emptyList()
 )
 
+@Immutable
 data class Exam(
     val course: String,
     val name: String,
@@ -103,6 +104,7 @@ data class Exam(
     val teacher: String
 )
 
+@Immutable
 data class WilmaMessage(
     val id: String,
     val subject: String,
@@ -112,6 +114,7 @@ data class WilmaMessage(
     val unread: Boolean
 )
 
+@Immutable
 data class OverviewData(
     val baseUrl: String = "https://sakky.inschool.fi",
     val lessons: List<Lesson> = emptyList(),
@@ -119,6 +122,16 @@ data class OverviewData(
     val messages: List<WilmaMessage> = emptyList(),
     val error: String? = null
 )
+
+/**
+ * Last overview held in memory so activity re-creation (rotation, returning to
+ * the app) can paint the schedule on its very first frame instead of showing an
+ * empty list until the cache read finishes.
+ */
+private object OverviewMemory {
+    @Volatile
+    var last: OverviewData? = null
+}
 
 fun parseOverview(raw: String): OverviewData {
     if (raw.isBlank()) return OverviewData()
@@ -201,6 +214,8 @@ fun parseOverview(raw: String): OverviewData {
     )
 }
 
+private val DATE_CHIP_FORMATTER = DateTimeFormatter.ofPattern("d.M.")
+
 fun formatDateChip(isoDate: String): String {
     return try {
         val d = LocalDate.parse(isoDate)
@@ -213,7 +228,7 @@ fun formatDateChip(isoDate: String): String {
             6 -> "La"
             else -> "Su"
         }
-        "$dayName ${d.format(DateTimeFormatter.ofPattern("d.M."))}"
+        "$dayName ${d.format(DATE_CHIP_FORMATTER)}"
     } catch (_: Exception) {
         isoDate
     }
@@ -251,28 +266,19 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(username.isBlank() || password.isBlank())
                 }
 
-                var data by remember { mutableStateOf(OverviewData()) }
+                var data by remember { mutableStateOf(OverviewMemory.last ?: OverviewData()) }
                 var status by remember {
-                    mutableStateOf(if (data.lessons.isNotEmpty()) "Cached" else "Ready")
+                    mutableStateOf(
+                        if (OverviewMemory.last?.lessons?.isNotEmpty() == true) "Cached" else "Ready"
+                    )
                 }
+                var cacheLoaded by remember { mutableStateOf(OverviewMemory.last != null) }
                 var refreshing by remember { mutableStateOf(false) }
                 var selectedTab by remember { mutableIntStateOf(0) }
 
                 var openedMessage by remember { mutableStateOf<WilmaMessage?>(null) }
                 var openedLesson by remember { mutableStateOf<Lesson?>(null) }
                 var loadingMessageBody by remember { mutableStateOf(false) }
-
-                val todayIso = remember { LocalDate.now().toString() }
-                val availableDates = remember(data.lessons) {
-                    data.lessons.map { it.date }.distinct().sorted()
-                }
-                var selectedDate by remember(availableDates) {
-                    mutableStateOf(
-                        availableDates.firstOrNull { it >= todayIso }
-                            ?: availableDates.lastOrNull()
-                            ?: todayIso
-                    )
-                }
 
                 fun triggerSync(urlVal: String, userVal: String, passVal: String) {
                     if (userVal.isBlank() || passVal.isBlank()) {
@@ -282,14 +288,18 @@ class MainActivity : ComponentActivity() {
                     scope.launch {
                         refreshing = true
                         status = "Syncing..."
-                        val raw = withContext(Dispatchers.IO) {
-                            WilmaBridge.refreshOverview(cacheDir, urlVal, userVal, passVal)
+                        // Parse on the IO thread too: the overview payload can be
+                        // large and must never block the frame that shows cached data.
+                        val fresh = withContext(Dispatchers.IO) {
+                            parseOverview(
+                                WilmaBridge.refreshOverview(cacheDir, urlVal, userVal, passVal)
+                            )
                         }
-                        val fresh = parseOverview(raw)
                         if (fresh.error != null) {
                             status = "Error: ${fresh.error}"
                         } else {
                             data = fresh
+                            OverviewMemory.last = fresh
                             status = "Synced"
                         }
                         refreshing = false
@@ -301,12 +311,14 @@ class MainActivity : ComponentActivity() {
                     if (msg.body.isBlank()) {
                         scope.launch {
                             loadingMessageBody = true
-                            val raw = withContext(Dispatchers.IO) {
-                                WilmaBridge.getMessageBody(cacheDir, baseUrl, username, password, msg.id)
+                            val (fetchedBody, err) = withContext(Dispatchers.IO) {
+                                val raw = WilmaBridge.getMessageBody(
+                                    cacheDir, baseUrl, username, password, msg.id
+                                )
+                                val obj = runCatching { JSONObject(raw) }.getOrNull()
+                                obj?.optString("body").orEmpty() to
+                                    obj?.optString("error").orEmpty()
                             }
-                            val obj = runCatching { JSONObject(raw) }.getOrNull()
-                            val fetchedBody = obj?.optString("body").orEmpty()
-                            val err = obj?.optString("error").orEmpty()
                             val finalBody = when {
                                 fetchedBody.isNotBlank() -> fetchedBody
                                 err.isNotBlank() -> "Failed to load message: $err"
@@ -330,8 +342,10 @@ class MainActivity : ComponentActivity() {
                 }
                 if (cached.lessons.isNotEmpty() || cached.messages.isNotEmpty() || cached.exams.isNotEmpty()) {
                     data = cached
+                    OverviewMemory.last = cached
                     status = "Cached"
                 }
+                cacheLoaded = true
                 launch(Dispatchers.IO) {
                     val fetched = parseWilmaServers(WilmaBridge.fetchWilmaServers())
                     withContext(Dispatchers.Main) { servers = fetched }
@@ -403,96 +417,15 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .padding(pad),
                         scheduleContent = {
-                            val dateChips = remember(availableDates) {
-                                availableDates.map { it to formatDateChip(it) }
+                            val schedule = remember(data.lessons) {
+                                ScheduleUiData(data.lessons)
                             }
-                            val selectedDateLabel = remember(selectedDate) {
-                                formatDateChip(selectedDate)
-                            }
-                            val dayLessons = remember(data.lessons, selectedDate) {
-                                data.lessons.filter { it.date == selectedDate }
-                            }
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                if (dateChips.isNotEmpty()) {
-                                                                    LazyRow(
-                                                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                                    ) {
-                                                                        items(dateChips, key = { it.first }) { (date, label) ->
-                                                                            FilterChip(
-                                                                                selected = date == selectedDate,
-                                                                                onClick = { selectedDate = date },
-                                                                                label = { Text(label) }
-                                                                            )
-                                                                        }
-                                                                    }
-                                                                    Spacer(Modifier.height(8.dp))
-                                                                }
-
-                                                                if (dayLessons.isEmpty()) {
-                                                                    Box(Modifier.fillMaxSize().padding(24.dp)) {
-                                                                        Text(
-                                                                            "No classes on $selectedDateLabel.",
-                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                                        )
-                                                                    }
-                                                                } else {
-                                                                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                                                        items(dayLessons) { c ->
-                                                                            Row(
-                                                                                modifier = Modifier
-                                                                                    .fillMaxWidth()
-                                                                                    .clickable { openedLesson = c }
-                                                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                                                verticalAlignment = Alignment.Top
-                                                                            ) {
-                                                                                Column(modifier = Modifier.width(68.dp)) {
-                                                                                    Text(
-                                                                                        c.start,
-                                                                                        style = MaterialTheme.typography.titleSmall,
-                                                                                        fontWeight = FontWeight.SemiBold,
-                                                                                        color = MaterialTheme.colorScheme.primary
-                                                                                    )
-                                                                                    Text(
-                                                                                        c.end,
-                                                                                        style = MaterialTheme.typography.bodySmall,
-                                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                                                    )
-                                                                                }
-                                                                                Spacer(Modifier.width(12.dp))
-                                                                                Column(modifier = Modifier.weight(1f)) {
-                                                                                    Text(
-                                                                                        c.name,
-                                                                                        style = MaterialTheme.typography.bodyLarge,
-                                                                                        fontWeight = FontWeight.Medium
-                                                                                    )
-                                                                                    val meta = listOf(c.room, c.teacher)
-                                                                                        .filter { it.isNotEmpty() }
-                                                                                        .joinToString(" · ")
-                                                                                    if (meta.isNotEmpty()) {
-                                                                                        Spacer(Modifier.height(2.dp))
-                                                                                        Text(
-                                                                                            meta,
-                                                                                            style = MaterialTheme.typography.bodySmall,
-                                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                                                        )
-                                                                                    }
-                                                                                }
-                                                                                Icon(
-                                                                                    imageVector = Icons.Rounded.ChevronRight,
-                                                                                    contentDescription = "Lesson details",
-                                                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                                    modifier = Modifier
-                                                                                        .align(Alignment.CenterVertically)
-                                                                                        .padding(start = 8.dp)
-                                                                                        .size(18.dp)
-                                                                                )
-                                                                            }
-                                                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                                                                        }
-                                                                    }
-                                                                }
-                            }
+                            ScheduleScreen(
+                                data = schedule,
+                                loading = !cacheLoaded,
+                                onLessonClick = { openedLesson = it },
+                                modifier = Modifier.fillMaxSize()
+                            )
                         },
                         messagesContent = {
                             Column(modifier = Modifier.fillMaxSize()) {

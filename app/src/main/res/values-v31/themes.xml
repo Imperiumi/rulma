@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!--
+      @color/brand_red matches the opaque background inside rulma_logo_raw.png,
+      so the icon bitmap and the splash background form one seamless surface.
+    -->
     <style name="Theme.WilmaFast" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowSplashScreenBackground">#C84B31</item>
+        <item name="android:windowSplashScreenBackground">@color/brand_red</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/rulma_logo_raw</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">#C84B31</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/brand_red</item>
     </style>
 </resources>

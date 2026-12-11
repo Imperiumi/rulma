@@ -46,6 +46,13 @@ fn cache_path(dir: &str) -> String {
         .into_owned()
 }
 
+fn overview_cache_path(dir: &str) -> String {
+    Path::new(dir)
+        .join("wilma_overview.json")
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn load_cache(dir: &str) -> Cache {
     fs::read_to_string(cache_path(dir))
         .ok()
@@ -54,8 +61,45 @@ fn load_cache(dir: &str) -> Cache {
 }
 
 fn save_cache(dir: &str, c: &Cache) -> Res<()> {
-    fs::write(cache_path(dir), serde_json::to_string(c)?)?;
+    write_atomic(&cache_path(dir), serde_json::to_string(c)?.as_bytes())?;
     Ok(())
+}
+
+fn save_overview(dir: &str, c: &Cache) {
+    // Keep a pre-formatted copy next to the raw cache so the next cold start
+    // can skip parsing the whole schedule and rebuilding the course index.
+    let _ = write_atomic(&overview_cache_path(dir), format_overview_json(c).as_bytes());
+}
+
+/// Write through a temp file so a process death never leaves a truncated cache.
+fn write_atomic(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = format!("{path}.tmp");
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)
+}
+
+/// Read the pre-formatted overview when it is at least as new as the raw cache.
+fn load_overview_json(dir: &str) -> String {
+    let raw_modified = fs::metadata(cache_path(dir))
+        .and_then(|m| m.modified())
+        .ok();
+    let overview_modified = fs::metadata(overview_cache_path(dir))
+        .and_then(|m| m.modified())
+        .ok();
+
+    if let (Some(raw), Some(overview)) = (raw_modified, overview_modified) {
+        if overview >= raw {
+            if let Ok(text) = fs::read_to_string(overview_cache_path(dir)) {
+                if text.trim_start().starts_with('{') {
+                    return text;
+                }
+            }
+        }
+    }
+
+    let formatted = format_overview_json(&load_cache(dir));
+    let _ = write_atomic(&overview_cache_path(dir), formatted.as_bytes());
+    formatted
 }
 
 fn make_client(base: &str, cookie: Option<&str>) -> Res<(Client, Arc<Jar>)> {
@@ -105,7 +149,7 @@ async fn fetch_messages(client: &Client, base: &str) -> Value {
 }
 
 fn strip_html(input: &str) -> String {
-    let mut with_breaks = input
+    let with_breaks = input
         .replace(
             "<br>", "
 ",
@@ -243,6 +287,7 @@ async fn refresh(dir: &str, raw_base: &str, user: &str, pass: &str) -> Res<Cache
         },
     };
     save_cache(dir, &new)?;
+    save_overview(dir, &new);
     Ok(new)
 }
 
@@ -278,6 +323,9 @@ async fn load_message_body(
         .message_bodies
         .insert(msg_id.to_string(), text.clone());
     let _ = save_cache(dir, &cache);
+    // The formatted overview embeds message bodies; drop it so the next read
+    // regenerates it instead of formatting on the message-open path.
+    let _ = fs::remove_file(overview_cache_path(dir));
     Ok(text)
 }
 
@@ -613,7 +661,7 @@ fn format_overview_json(c: &Cache) -> String {
                             })
                             .unwrap_or_default();
                         lessons.push(json!({
-                            "date": date_str,
+                            "date": date_key,
                             "day": e["Day"].as_i64().unwrap_or(0),
                             "start": e["Start"].as_str().unwrap_or(""),
                             "end": e["End"].as_str().unwrap_or(""),
@@ -727,7 +775,7 @@ pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_getCachedOverview(
         .get_string(&cache_dir)
         .map(Into::into)
         .unwrap_or_default();
-    let out = format_overview_json(&load_cache(&dir));
+    let out = load_overview_json(&dir);
     env.new_string(out).unwrap().into_raw()
 }
 
@@ -860,6 +908,41 @@ mod tests {
         );
         assert_eq!(lesson["notes"][0]["topic"], "Fractions");
         assert_eq!(lesson["notes"][0]["note"], "Covered chapter 2");
+    }
+
+    #[test]
+    fn formatted_overview_cache_round_trips() {
+        let unique = Local::now()
+            .timestamp_nanos_opt()
+            .unwrap_or_else(|| std::process::id() as i64);
+        let dir = std::env::temp_dir().join(format!("rulma-overview-test-{unique}"));
+        fs::create_dir_all(&dir).unwrap();
+        let dir_str = dir.to_string_lossy().to_string();
+
+        let schedule = json!({
+            "Schedule": [{
+                "Day": 1,
+                "Start": "08:00",
+                "End": "09:00",
+                "DateArray": ["2026-01-05"],
+                "Groups": [{ "Id": 1, "Caption": "Cached lesson" }]
+            }]
+        });
+        let cache = Cache {
+            schedule,
+            ..Cache::default()
+        };
+        save_cache(&dir_str, &cache).unwrap();
+        save_overview(&dir_str, &cache);
+
+        let first = load_overview_json(&dir_str);
+        assert!(first.contains("\"lessons\""));
+        assert!(first.contains("Cached lesson"));
+
+        let second = load_overview_json(&dir_str);
+        assert_eq!(first, second);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

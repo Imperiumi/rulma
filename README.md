@@ -14,6 +14,10 @@ Yes, AI was used to build this. I made this app to make my own life easier. I am
 
 As of right now you can check your schedule, messages, and exams in Rulma. On the phone that i compared Rulma and Wilma on, Wilma took around 9 seconds to load the main page UI, while Rulma took about ~~1.3~~ **NOW 0.15** seconds. The login page currently has 19 schools/districts as quick picks, but if yours isnt on there you can just change the URL in the text field, for example change 'https://tampere.inschool.fi' to 'https://helsinki.inschool.fi'. 
 
+## Roadmap
+
+Planned features that ARE going to be in the app: 1. Offline mode: User would have full access to cached schedule, messages, exams etc. 2. More customisable UI/theme.
+
 ## How does it work? 
 
 So, you put all your credentials in the app, then kotlin passes those to WilmaBridge, which calls native Rust functions via JNI. The login credentials are saved locally on the device in androids private SharedPreferences (wilma_prefs) that are passed to the Rust backend, which manages session cookies in memory via a reqwest cookie jar. After you're logged in Rust requests all the data needed, and returns the result back to Kotlin trough JNI. 

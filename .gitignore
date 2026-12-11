@@ -13,3 +13,5 @@ rust/target/
 app/src/main/jniLibs/
 *.apk
 *.idsig
+*.apk
+*.idsig

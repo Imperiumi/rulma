@@ -2,6 +2,10 @@
 
 A Wilma client built for android with a Rust backend.
 
+## Installation
+
+Download the latest `.apk` file from the [Releases page](https://github.com/Imperiumi/rulma/releases/latest) and install it on your device.
+
 ## Why did you make this?
 
 In my experience the Wilma app can be extremely slow and have reeeeeaaaally long boot times, especially on older/budget devices. It can be annoying when you just want to peek at your schedule and have to wait half a minute just to see where your next class is. Rulma is a stripped down client for Wilma that dramatically increases loading times. Beware not all of Wilmas features are part of the client; currently only schedule, homework, class notes, messages, and exams are accessible. Will be adding more features in the future.
@@ -16,7 +20,7 @@ As of right now you can check your schedule, messages, and exams in Rulma. On th
 
 ## Roadmap
 
-Planned features that ARE going to be in the app: 1. Offline mode: User would have full access to cached schedule, messages, exams etc. 2. More customisable UI/theme.
+Planned features that ARE going to be in the app: 1. Offline mode: User would have full access to cached schedule, messages, exams etc. 2. More customisable UI/theme. 3 Nightly builds (maybe)
 
 ## How does it work? 
 

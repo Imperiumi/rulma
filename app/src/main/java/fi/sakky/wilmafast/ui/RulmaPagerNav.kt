@@ -24,7 +24,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Assignment
+import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material3.Icon
@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -57,7 +58,7 @@ enum class RulmaTab(
 ) {
     Schedule("Schedule", Icons.Rounded.CalendarMonth),
     Messages("Messages", Icons.Rounded.Mail),
-    Exams("Exams", Icons.Rounded.Assignment)
+    Exams("Exams", Icons.AutoMirrored.Rounded.Assignment)
 }
 
 @Composable
@@ -150,6 +151,7 @@ private fun FloatingCutoutBottomBar(
     val bubbleSize: Dp = 54.dp
     val cutoutRadius: Dp = 33.dp
     val barColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest
+    val barOutline: Color = MaterialTheme.colorScheme.outlineVariant
     val activeBubbleColor: Color = MaterialTheme.colorScheme.primary
     val activeIconColor: Color = MaterialTheme.colorScheme.onPrimary
     val inactiveIconColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -253,6 +255,11 @@ private fun FloatingCutoutBottomBar(
             drawPath(
                 path = path,
                 color = barColor
+            )
+            drawPath(
+                path = path,
+                color = barOutline,
+                style = Stroke(width = 1.dp.toPx())
             )
         }
 

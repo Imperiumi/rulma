@@ -1,7 +1,6 @@
 package fi.sakky.wilmafast.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,9 +37,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -180,19 +175,20 @@ private fun DayChip(
     val containerColor = when {
         selected && !isPast -> colors.primary
         selected -> colors.surfaceContainerHighest
-        isTarget -> colors.primary.copy(alpha = 0.12f)
+        isTarget -> colors.primaryContainer
+        isPast -> colors.surfaceContainerLow
         else -> colors.surfaceContainerHigh
     }
     val contentColor = when {
         selected && !isPast -> colors.onPrimary
         selected -> colors.onSurfaceVariant
-        isTarget -> colors.primary
-        isPast -> colors.onSurfaceVariant.copy(alpha = 0.55f)
+        isTarget -> colors.onPrimaryContainer
+        isPast -> colors.onSurfaceVariant.copy(alpha = 0.8f)
         else -> colors.onSurface
     }
     val border = when {
         selected && !isPast -> null
-        selected -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.6f))
+        selected -> BorderStroke(1.dp, colors.outline)
         isTarget -> BorderStroke(1.5.dp, colors.primary)
         else -> null
     }
@@ -226,26 +222,17 @@ private fun LessonList(
     onLessonClick: (Lesson) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val rubberBand = rememberRubberBandOverscroll()
-
-    LaunchedEffect(lessons) {
-        rubberBand.state.reset()
-    }
-
-    Box(modifier = modifier.clipToBounds()) {
-        // Disable the platform stretch effect so only our rubber band runs.
-        CompositionLocalProvider(LocalOverscrollFactory provides null) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(rubberBand.connection)
-                    .graphicsLayer { translationY = rubberBand.state.translation },
-                contentPadding = PaddingValues(bottom = 12.dp)
-            ) {
-                items(lessons) { lesson ->
-                    LessonRow(lesson = lesson, onClick = { onLessonClick(lesson) })
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                }
+    RubberBandOverscrollContainer(
+        modifier = modifier,
+        resetKey = lessons
+    ) { scrollModifier ->
+        LazyColumn(
+            modifier = scrollModifier,
+            contentPadding = PaddingValues(bottom = 12.dp)
+        ) {
+            items(lessons) { lesson ->
+                LessonRow(lesson = lesson, onClick = { onLessonClick(lesson) })
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             }
         }
     }

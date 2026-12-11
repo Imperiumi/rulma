@@ -2,58 +2,65 @@ package fi.sakky.wilmafast.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Rust-orange brand palette. #C04A2F is a touch deeper than the raw brand
-// orange so primary text/buttons stay AA on the warm off-white surface.
-val RustOrange = Color(0xFFC04A2F)
-val RustOrangeBright = Color(0xFFD95338)
-val RustOrangeSoft = Color(0xFFFFDAD2)
+// Signature accent taken directly from the launcher icon background.
+// Used for bright accents/tints where large shapes can carry the pure hue.
+val IconRust = Color(0xFFD34516)
+
+// Strong ember primary. Slightly deeper than the icon so small text and
+// button labels stay AA on the warm light surfaces.
+val RustOrange = Color(0xFFC03A12)
+val RustOrangeBright = IconRust
+val RustOrangeSoft = Color(0xFFFFC9B5)
 val RustOnOrangeSoft = Color(0xFF3B0900)
 
-// Muted copper / terracotta secondary.
-val Copper = Color(0xFF8A5A44)
-val CopperContainer = Color(0xFFFFDBCF)
-val OnCopperContainer = Color(0xFF33110A)
+// Deep burnt-copper secondary.
+val Copper = Color(0xFF8E3B1F)
+val CopperContainer = Color(0xFFFFD9C9)
+val OnCopperContainer = Color(0xFF3A0E00)
 
-// Amber / ochre tertiary.
-val Ochre = Color(0xFF7A5900)
-val OchreContainer = Color(0xFFFFDF9E)
-val OnOchreContainer = Color(0xFF261900)
+// Deep ochre tertiary.
+val Ochre = Color(0xFF7A5200)
+val OchreContainer = Color(0xFFFFD166)
+val OnOchreContainer = Color(0xFF2A1A00)
 
-// Warm light surfaces.
-val WarmCharcoal = Color(0xFF211A17)
-val WarmOffWhite = Color(0xFFFBF8F6)
-val WarmSurfaceVariant = Color(0xFFF0E0D9)
-val WarmOnSurfaceVariant = Color(0xFF53433D)
-val WarmOutline = Color(0xFF85736C)
-val WarmOutlineVariant = Color(0xFFD8C2B9)
+// Crisp warm light surfaces. The extra separation between container levels
+// keeps cards, chips, and dividers legible instead of washing into the page.
+val WarmCharcoal = Color(0xFF1F1411)
+val WarmOffWhite = Color(0xFFFFF8F5)
+val WarmSurfaceVariant = Color(0xFFF4DCD3)
+val WarmOnSurfaceVariant = Color(0xFF5A4038)
+val WarmOutline = Color(0xFF7A5A4E)
+val WarmOutlineVariant = Color(0xFFB98D7F)
 val SurfaceContainerLowestLight = Color(0xFFFFFFFF)
-val SurfaceContainerLowLight = Color(0xFFFFF5F1)
-val SurfaceContainerLight = Color(0xFFF6EBE6)
-val SurfaceContainerHighLight = Color(0xFFF0E4DF)
-val SurfaceContainerHighestLight = Color(0xFFEADDD7)
+val SurfaceContainerLowLight = Color(0xFFFFF1EB)
+val SurfaceContainerLight = Color(0xFFFCE9E2)
+val SurfaceContainerHighLight = Color(0xFFF4DCD3)
+val SurfaceContainerHighestLight = Color(0xFFEDCEC3)
 
-// Oxidized dark surfaces.
-val DarkBackground = Color(0xFF141110)
-val DarkSurfaceLowest = Color(0xFF0F0C0B)
-val DarkSurfaceLow = Color(0xFF1E1917)
-val DarkSurface = Color(0xFF221D1B)
-val DarkSurfaceHigh = Color(0xFF2C2624)
-val DarkSurfaceHighest = Color(0xFF372F2D)
-val DarkOnSurface = Color(0xFFEDE0DB)
-val DarkOnSurfaceVariant = Color(0xFFD8C2B9)
-val DarkOutline = Color(0xFFA08D86)
-val DarkOutlineVariant = Color(0xFF53433D)
+// High-contrast oxidized dark surfaces.
+val DarkBackground = Color(0xFF0D0908)
+val DarkSurfaceLowest = Color(0xFF080605)
+val DarkSurfaceLow = Color(0xFF1A1210)
+val DarkSurface = Color(0xFF221714)
+val DarkSurfaceHigh = Color(0xFF2C1E1A)
+val DarkSurfaceHighest = Color(0xFF382720)
+val DarkSurfaceVariant = Color(0xFF3E2C26)
+val DarkOnSurface = Color(0xFFF7E9E3)
+val DarkOnSurfaceVariant = Color(0xFFE0C6BC)
+val DarkOutline = Color(0xFFB89A8F)
+val DarkOutlineVariant = Color(0xFF6B4F46)
 
-// Rust tones for dark mode.
-val DarkPrimary = Color(0xFFFFB4A2)
-val DarkOnPrimary = Color(0xFF5B1A0A)
-val DarkPrimaryContainer = Color(0xFF7A2B18)
-val DarkOnPrimaryContainer = Color(0xFFFFDAD2)
-val DarkSecondary = Color(0xFFE7BEB0)
-val DarkOnSecondary = Color(0xFF442A21)
-val DarkSecondaryContainer = Color(0xFF5D4035)
-val DarkOnSecondaryContainer = Color(0xFFFFDBD0)
-val DarkTertiary = Color(0xFFE6C26A)
-val DarkOnTertiary = Color(0xFF3E2E00)
+// Ember tones for dark mode. Brighter than the light scheme so they punch
+// through the near-black surfaces without losing AA contrast.
+val DarkPrimary = Color(0xFFFF8A65)
+val DarkOnPrimary = Color(0xFF3A0A00)
+val DarkPrimaryContainer = Color(0xFF8A2E12)
+val DarkOnPrimaryContainer = Color(0xFFFFDAD0)
+val DarkSecondary = Color(0xFFFFB38F)
+val DarkOnSecondary = Color(0xFF4A1500)
+val DarkSecondaryContainer = Color(0xFF6B2B14)
+val DarkOnSecondaryContainer = Color(0xFFFFDAD0)
+val DarkTertiary = Color(0xFFFFD166)
+val DarkOnTertiary = Color(0xFF2E2000)
 val DarkTertiaryContainer = Color(0xFF5A4300)
 val DarkOnTertiaryContainer = Color(0xFFFFE08A)

@@ -16,7 +16,7 @@ Yes, AI was used to build this. I made this app to make my own life easier. I am
 
 ## Features
 
-As of right now you can check your schedule, messages, and exams in Rulma. On the phone that i compared Rulma and Wilma on, Wilma took around 9 seconds to load the main page UI, while Rulma took about ~~1.3~~ **NOW 0.15** seconds. The login page currently has 19 schools/districts as quick picks, but if yours isnt on there you can just change the URL in the text field, for example change 'https://tampere.inschool.fi' to 'https://helsinki.inschool.fi'. 
+As of right now you can check your schedule, messages, and exams in Rulma. On the phone that i compared Rulma and Wilma on, Wilma took around 9 seconds to load the main page UI, while Rulma took about **0.15** seconds. That is **60X** faster than the normal Wilma. The login page currently has 19 schools/districts as quick picks, but if yours isnt on there you can just change the URL in the text field, for example change 'https://tampere.inschool.fi' to 'https://helsinki.inschool.fi'. 
 
 ## Roadmap
 

@@ -6,24 +6,42 @@ plugins {
 android {
     namespace = "fi.sakky.wilmafast"
     compileSdk {
-        version = release(37)
+        version = release(36)
     }
 
     defaultConfig {
         applicationId = "fi.sakky.wilmafast"
         minSdk = 24
-        targetSdk = 37
-        versionCode = 6
-        versionName = "0.3.3"
+        targetSdk = 36
+        versionCode = 8
+        versionName = "0.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            // Lets debug builds and instrumentation tests coexist with a
+            // release install signed by the distribution key.
+            applicationIdSuffix = ".debug"
+        }
         release {
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                packageScope = setOf("fi.sakky.**", "androidx.**", "kotlin.**", "kotlinx.**")
+            }
+        }
+        // Side-by-side perf build: same R8 settings as release, but a separate
+        // package id and the debug key so it can be installed for measurements
+        // without touching an existing release install.
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".bench"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            optimization {
+                enable = true
+                packageScope = setOf("fi.sakky.**", "androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
@@ -45,7 +63,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation("androidx.compose.material:material-icons-extended")
+    implementation(libs.androidx.profileinstaller)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

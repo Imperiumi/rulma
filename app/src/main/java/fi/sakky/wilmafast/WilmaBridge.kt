@@ -1,21 +1,26 @@
 package fi.sakky.wilmafast
 
 object WilmaBridge {
-@Volatile private var loaded = false
+    @Volatile
+    private var loaded = false
 
-fun ensureLoaded() {
-    if (!loaded) {
+    /**
+     * Loads the Rust library on demand. Cold start never calls this unless the
+     * formatted overview cache is missing but a raw cache exists (upgrade
+     * path). Failures propagate to the caller, which reports them as a normal
+     * sync error instead of crashing.
+     */
+    fun ensureLoaded() {
+        if (loaded) return
         synchronized(this) {
-            if (!loaded) {
-                System.loadLibrary("wilma_cache")
-                loaded = true
-            }
+            if (loaded) return
+            System.loadLibrary("wilma_cache")
+            loaded = true
         }
     }
-}
 
-external fun getCachedOverview(cacheDir: String): String
-external fun refreshOverview(cacheDir: String, baseUrl: String, user: String, pass: String): String
-external fun getMessageBody(cacheDir: String, baseUrl: String, user: String, pass: String, msgId: String): String
-external fun fetchWilmaServers(): String
+    external fun getCachedOverview(cacheDir: String): String?
+    external fun refreshOverview(cacheDir: String, baseUrl: String, user: String, pass: String): String?
+    external fun getMessageBody(cacheDir: String, baseUrl: String, user: String, pass: String, msgId: String): String?
+    external fun fetchWilmaServers(): String?
 }

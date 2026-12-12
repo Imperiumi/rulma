@@ -1,4 +1,11 @@
-use std::{collections::HashMap, fs, path::Path, sync::Arc};
+use std::{
+    collections::HashMap,
+    fs,
+    panic::AssertUnwindSafe,
+    path::Path,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 
 use chrono::Local;
 use jni::{
@@ -17,9 +24,13 @@ type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Cache {
+    #[serde(default)]
     cookie: Option<String>,
+    #[serde(default)]
     base_url: Option<String>,
+    #[serde(default)]
     saved_at: i64,
+    #[serde(default)]
     schedule: Value,
     #[serde(default)]
     messages: Value,
@@ -28,15 +39,61 @@ struct Cache {
 }
 
 fn normalize_base_url(raw: &str) -> String {
-    let trimmed = raw.trim().trim_end_matches("/");
+    let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
         return "https://sakky.inschool.fi".to_string();
     }
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        trimmed.to_string()
-    } else {
-        format!("https://{trimmed}")
+    if let Some(rest) = trimmed.strip_prefix("https://") {
+        return format!("https://{rest}");
     }
+    if let Some(rest) = trimmed.strip_prefix("http://") {
+        // Cleartext URLs typed by the user are upgraded, never used as-is.
+        return format!("https://{rest}");
+    }
+    if trimmed.contains("://") {
+        return "https://sakky.inschool.fi".to_string();
+    }
+    format!("https://{trimmed}")
+}
+
+/// A single runtime for the whole process. Building a Tokio runtime per JNI
+/// call allocated worker threads and was a measurable sync-path cost.
+fn runtime() -> Option<&'static tokio::runtime::Runtime> {
+    static RUNTIME: OnceLock<Option<tokio::runtime::Runtime>> = OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .ok()
+        })
+        .as_ref()
+}
+
+fn error_json(message: impl Into<String>) -> String {
+    json!({ "error": message.into() }).to_string()
+}
+
+/// Runs a JNI body without allowing a Rust panic to unwind across the FFI
+/// boundary. The caller always receives valid JSON.
+fn guarded(body: impl FnOnce() -> String) -> String {
+    match std::panic::catch_unwind(AssertUnwindSafe(body)) {
+        Ok(value) => value,
+        Err(_) => error_json("internal native error"),
+    }
+}
+
+fn to_jstring(env: &mut JNIEnv, value: String) -> jstring {
+    match env.new_string(value) {
+        Ok(s) => s.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+fn read_arg(env: &mut JNIEnv, value: &JString) -> String {
+    env.get_string(value)
+        .map(Into::into)
+        .unwrap_or_default()
 }
 
 fn cache_path(dir: &str) -> String {
@@ -54,11 +111,21 @@ fn overview_cache_path(dir: &str) -> String {
 }
 
 fn load_cache(dir: &str) -> Cache {
-    fs::read_to_string(cache_path(dir))
+    if dir.is_empty() {
+        return Cache::default();
+    }
+    let path = cache_path(dir);
+    let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(u64::MAX);
+    if size > MAX_CACHE_BYTES {
+        return Cache::default();
+    }
+    fs::read_to_string(path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
 }
+
+const MAX_CACHE_BYTES: u64 = 32 * 1024 * 1024;
 
 fn save_cache(dir: &str, c: &Cache) -> Res<()> {
     write_atomic(&cache_path(dir), serde_json::to_string(c)?.as_bytes())?;
@@ -80,16 +147,27 @@ fn write_atomic(path: &str, bytes: &[u8]) -> std::io::Result<()> {
 
 /// Read the pre-formatted overview when it is at least as new as the raw cache.
 fn load_overview_json(dir: &str) -> String {
+    if dir.is_empty() {
+        return format_overview_json(&Cache::default());
+    }
+    let overview_file = overview_cache_path(dir);
+    let overview_size = fs::metadata(&overview_file)
+        .map(|m| m.len())
+        .unwrap_or(u64::MAX);
+    if overview_size > MAX_CACHE_BYTES {
+        return format_overview_json(&Cache::default());
+    }
+
     let raw_modified = fs::metadata(cache_path(dir))
         .and_then(|m| m.modified())
         .ok();
-    let overview_modified = fs::metadata(overview_cache_path(dir))
+    let overview_modified = fs::metadata(&overview_file)
         .and_then(|m| m.modified())
         .ok();
 
     if let (Some(raw), Some(overview)) = (raw_modified, overview_modified) {
         if overview >= raw {
-            if let Ok(text) = fs::read_to_string(overview_cache_path(dir)) {
+            if let Ok(text) = fs::read_to_string(&overview_file) {
                 if text.trim_start().starts_with('{') {
                     return text;
                 }
@@ -98,7 +176,7 @@ fn load_overview_json(dir: &str) -> String {
     }
 
     let formatted = format_overview_json(&load_cache(dir));
-    let _ = write_atomic(&overview_cache_path(dir), formatted.as_bytes());
+    let _ = write_atomic(&overview_file, formatted.as_bytes());
     formatted
 }
 
@@ -112,7 +190,11 @@ fn make_client(base: &str, cookie: Option<&str>) -> Res<(Client, Arc<Jar>)> {
             }
         }
     }
-    let client = Client::builder().cookie_provider(jar.clone()).build()?;
+    let client = Client::builder()
+        .cookie_provider(jar.clone())
+        .https_only(true)
+        .timeout(Duration::from_secs(30))
+        .build()?;
     Ok((client, jar))
 }
 
@@ -771,12 +853,11 @@ pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_getCachedOverview(
     _class: JClass,
     cache_dir: JString,
 ) -> jstring {
-    let dir: String = env
-        .get_string(&cache_dir)
-        .map(Into::into)
-        .unwrap_or_default();
-    let out = load_overview_json(&dir);
-    env.new_string(out).unwrap().into_raw()
+    let out = guarded(|| {
+        let dir = read_arg(&mut env, &cache_dir);
+        load_overview_json(&dir)
+    });
+    to_jstring(&mut env, out)
 }
 
 #[no_mangle]
@@ -788,23 +869,21 @@ pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_refreshOverview(
     user: JString,
     pass: JString,
 ) -> jstring {
-    let dir: String = env
-        .get_string(&cache_dir)
-        .map(Into::into)
-        .unwrap_or_default();
-    let b: String = env
-        .get_string(&base_url)
-        .map(Into::into)
-        .unwrap_or_default();
-    let u: String = env.get_string(&user).map(Into::into).unwrap_or_default();
-    let p: String = env.get_string(&pass).map(Into::into).unwrap_or_default();
+    let out = guarded(|| {
+        let dir = read_arg(&mut env, &cache_dir);
+        let b = read_arg(&mut env, &base_url);
+        let u = read_arg(&mut env, &user);
+        let p = read_arg(&mut env, &pass);
 
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let out = match rt.block_on(refresh(&dir, &b, &u, &p)) {
-        Ok(fresh) => format_overview_json(&fresh),
-        Err(e) => json!({ "error": e.to_string() }).to_string(),
-    };
-    env.new_string(out).unwrap().into_raw()
+        let Some(rt) = runtime() else {
+            return error_json("native runtime unavailable");
+        };
+        match rt.block_on(refresh(&dir, &b, &u, &p)) {
+            Ok(fresh) => format_overview_json(&fresh),
+            Err(e) => error_json(e.to_string()),
+        }
+    });
+    to_jstring(&mut env, out)
 }
 
 #[no_mangle]
@@ -817,40 +896,54 @@ pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_getMessageBody(
     pass: JString,
     msg_id: JString,
 ) -> jstring {
-    let dir: String = env
-        .get_string(&cache_dir)
-        .map(Into::into)
-        .unwrap_or_default();
-    let b: String = env
-        .get_string(&base_url)
-        .map(Into::into)
-        .unwrap_or_default();
-    let u: String = env.get_string(&user).map(Into::into).unwrap_or_default();
-    let p: String = env.get_string(&pass).map(Into::into).unwrap_or_default();
-    let id: String = env.get_string(&msg_id).map(Into::into).unwrap_or_default();
+    let out = guarded(|| {
+        let dir = read_arg(&mut env, &cache_dir);
+        let b = read_arg(&mut env, &base_url);
+        let u = read_arg(&mut env, &user);
+        let p = read_arg(&mut env, &pass);
+        let id = read_arg(&mut env, &msg_id);
 
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let out = match rt.block_on(load_message_body(&dir, &b, &u, &p, &id)) {
-        Ok(body) => json!({ "body": body }).to_string(),
-        Err(e) => json!({ "error": e.to_string() }).to_string(),
-    };
-    env.new_string(out).unwrap().into_raw()
+        let Some(rt) = runtime() else {
+            return error_json("native runtime unavailable");
+        };
+        match rt.block_on(load_message_body(&dir, &b, &u, &p, &id)) {
+            Ok(body) => json!({ "body": body }).to_string(),
+            Err(e) => error_json(e.to_string()),
+        }
+    });
+    to_jstring(&mut env, out)
 }
 
 #[no_mangle]
 pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_fetchWilmaServers(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let out = rt.block_on(async {
-        let resp = reqwest::get("https://www.starsoft.fi/wilmat/wilmat.json").await;
-        match resp {
-            Ok(r) if r.status().is_success() => r.text().await.unwrap_or_else(|_| "{}".to_string()),
-            _ => "{}".to_string(),
-        }
+    let out = guarded(|| {
+        let Some(rt) = runtime() else {
+            return "{}".to_string();
+        };
+        rt.block_on(async {
+            let Ok(client) = reqwest::Client::builder()
+                .https_only(true)
+                .timeout(Duration::from_secs(15))
+                .build()
+            else {
+                return "{}".to_string();
+            };
+            match client
+                .get("https://www.starsoft.fi/wilmat/wilmat.json")
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => {
+                    r.text().await.unwrap_or_else(|_| "{}".to_string())
+                }
+                _ => "{}".to_string(),
+            }
+        })
     });
-    env.new_string(out).unwrap().into_raw()
+    to_jstring(&mut env, out)
 }
 
 // Wilma cache JNI entrypoints
@@ -966,5 +1059,51 @@ mod tests {
 
         assert_eq!(lesson["homework"].as_array().unwrap().len(), 0);
         assert_eq!(lesson["notes"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn partial_or_malformed_cache_never_panics() {
+        // Missing fields are tolerated thanks to serde defaults.
+        let partial: Cache = serde_json::from_str(r#"{"cookie":"Wilma2SID=x"}"#).unwrap();
+        assert!(partial.schedule.is_null());
+
+        let unique = Local::now()
+            .timestamp_nanos_opt()
+            .unwrap_or_else(|| std::process::id() as i64);
+        let dir = std::env::temp_dir().join(format!("rulma-malformed-test-{unique}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("wilma_cache.json"), b"{ this is not json").unwrap();
+        fs::write(dir.join("wilma_overview.json"), b"\0\0\0").unwrap();
+
+        let dir_str = dir.to_string_lossy().to_string();
+        let loaded = load_cache(&dir_str);
+        assert!(loaded.schedule.is_null());
+        let overview = load_overview_json(&dir_str);
+        assert!(overview.trim_start().starts_with('{'));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn empty_cache_dir_is_rejected_without_touching_disk() {
+        let out = load_overview_json("");
+        let parsed: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(parsed["lessons"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn cleartext_base_urls_are_upgraded() {
+        assert_eq!(
+            normalize_base_url("http://example.inschool.fi/"),
+            "https://example.inschool.fi"
+        );
+        assert_eq!(
+            normalize_base_url("example.inschool.fi"),
+            "https://example.inschool.fi"
+        );
+        assert_eq!(
+            normalize_base_url("ftp://example.inschool.fi"),
+            "https://sakky.inschool.fi"
+        );
     }
 }

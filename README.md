@@ -20,15 +20,21 @@ As of right now you can check your schedule, messages, and exams in Rulma. On th
 
 ## Roadmap
 
-Planned features that ARE going to be in the app: 1. Offline mode: User would have full access to cached schedule, messages, exams etc. 2. More customisable UI/theme. 3 Nightly builds (maybe)
+Planned features that ARE going to be in the app: 1. Offline mode: User would have full access to cached schedule, messages, exams etc. 2. Nightly builds (maybe)
 
 ## How does it work? 
 
-So, you put all your credentials in the app, then kotlin passes those to WilmaBridge, which calls native Rust functions via JNI. The login credentials are saved locally on the device in androids private SharedPreferences (wilma_prefs) that are passed to the Rust backend, which manages session cookies in memory via a reqwest cookie jar. After you're logged in Rust requests all the data needed, and returns the result back to Kotlin trough JNI. 
+So, you put all your credentials in the app, then kotlin passes those to WilmaBridge, which calls native Rust functions via JNI. The credentials are encrypted with an Android Keystore AES-GCM key and stored in the app's private SharedPreferences (`wilma_prefs`); they are passed to the Rust backend, which manages session cookies in memory via a reqwest cookie jar. After you're logged in Rust requests all the data needed, and returns the result back to Kotlin trough JNI.
+
+Cold start paints a static launch frame first, then reads the pre-formatted schedule cache in Kotlin on a background thread. The Rust library is only loaded when a sync (or an old cache migration) actually needs it. Backups and cleartext traffic are disabled.
 
 ## Building
 
-1. Build the Rust native library (`wilma-cache`) with `cargo ndk` for your target ABIs and copy the `.so` files into `app/src/main/jniLibs/`.
-2. Open the project in Android Studio or build with `./gradlew assembleDebug` / `./gradlew installDebug`.
+1. Build the Rust native library (`wilma-cache`) for the packaged ABIs:
+   ```sh
+   cd rust
+   cargo ndk -t arm64-v8a -t x86_64 -o ../app/src/main/jniLibs build --release
+   ```
+2. Open the project in Android Studio or build with `./gradlew assembleDebug` / `./gradlew installDebug`. Release APKs are produced unsigned by `./gradlew assembleRelease`.
 
 *Unofficial client that is not affiliated with Visma or Wilma.*

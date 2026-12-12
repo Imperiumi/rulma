@@ -3,13 +3,10 @@ package fi.sakky.wilmafast
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.lifecycle.lifecycleScope
-import fi.sakky.wilmafast.ui.*
-import fi.sakky.wilmafast.ui.theme.AppColorTheme
-import fi.sakky.wilmafast.ui.theme.ThemeMode
-import fi.sakky.wilmafast.ui.theme.WilmaFastTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -19,10 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +24,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import fi.sakky.wilmafast.ui.*
+import fi.sakky.wilmafast.ui.theme.ThemeMode
+import fi.sakky.wilmafast.ui.theme.WilmaFastTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,14 +63,13 @@ private const val PREFS_NAME = "wilma_prefs"
 private const val DEFAULT_BASE_URL = "https://sakky.inschool.fi"
 
 /**
- * Immutable snapshot of everything persisted in [PREFS_NAME]. Loading it as a
- * single snapshot lets MainActivity start composing immediately with defaults
- * while one background read fills in the saved values.
+ * Immutable snapshot of everything persisted in [PREFS_NAME]. The credentials
+ * inside it are already decrypted; disk and Keystore work happens on IO after
+ * the launch frame.
  */
 @Immutable
 data class SavedPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val colorTheme: AppColorTheme = AppColorTheme.DEFAULT,
     val baseUrl: String = DEFAULT_BASE_URL,
     val username: String = "",
     val password: String = "",
@@ -149,8 +145,7 @@ data class OverviewData(
 
 /**
  * Last overview held in memory so activity re-creation (rotation, returning to
- * the app) can paint the schedule on its very first frame instead of showing an
- * empty list until the cache read finishes.
+ * the app) can paint the schedule without waiting for disk.
  */
 private object OverviewMemory {
     @Volatile
@@ -266,35 +261,59 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var preferences: SharedPreferences? = null
 
+    private var uiInstalled = false
+    private var installScheduled = false
+    private var firstDrawListener: ViewTreeObserver.OnDrawListener? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val cacheDir = filesDir.absolutePath
+        // The window background (brand colour) is the first frame. Compose is
+        // installed only after that frame has been drawn, so process start and
+        // disk access stay off the launch critical path.
+        installUiAfterFirstFrame()
+    }
 
-        // Kick off both disk reads before the first frame, but never on the
-        // main thread. Compose starts immediately with in-memory/default state
-        // and receives the saved values as soon as the reads finish.
-        lifecycleScope.launch {
-            val snapshot = withContext(Dispatchers.IO) {
-                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                preferences = prefs
-                SavedPreferences(
-                    themeMode = ThemeMode.fromStorageKey(prefs.getString("theme_mode", null)),
-                    colorTheme = AppColorTheme.fromStorageKey(prefs.getString("color_theme", null)),
-                    baseUrl = prefs.getString("base_url", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL,
-                    username = prefs.getString("username", "") ?: "",
-                    password = prefs.getString("password", "") ?: "",
-                    loaded = true
-                )
+    private fun installUiAfterFirstFrame() {
+        val decor = window.decorView
+        val listener = object : ViewTreeObserver.OnDrawListener {
+            override fun onDraw() {
+                if (installScheduled) return
+                installScheduled = true
+                // Removing a draw listener from inside onDraw is illegal on
+                // recent Android versions, so do it on the next message.
+                decor.post {
+                    removeFirstDrawListener(decor)
+                    installUi()
+                }
             }
+        }
+        firstDrawListener = listener
+        decor.viewTreeObserver.addOnDrawListener(listener)
+        // Safety net for devices/windows where the draw listener is skipped.
+        decor.postDelayed({ installUi() }, 1_000L)
+    }
+
+    private fun removeFirstDrawListener(decor: View) {
+        val listener = firstDrawListener ?: return
+        firstDrawListener = null
+        runCatching { decor.viewTreeObserver.removeOnDrawListener(listener) }
+    }
+
+    private fun installUi() {
+        if (uiInstalled) return
+        uiInstalled = true
+        removeFirstDrawListener(window.decorView)
+        setContent { RulmaRoot() }
+        loadPreferencesAndCache()
+    }
+
+    private fun loadPreferencesAndCache() {
+        lifecycleScope.launch {
+            val snapshot = withContext(Dispatchers.IO) { readPreferences() }
             savedPreferences.value = snapshot
         }
         lifecycleScope.launch {
-            val overview = withContext(Dispatchers.IO) {
-                runCatching {
-                    WilmaBridge.ensureLoaded()
-                    parseOverview(WilmaBridge.getCachedOverview(cacheDir))
-                }.getOrDefault(OverviewData())
-            }
+            val overview = withContext(Dispatchers.IO) { readCachedOverview() }
             if (overview.lessons.isNotEmpty() ||
                 overview.messages.isNotEmpty() ||
                 overview.exams.isNotEmpty()
@@ -303,637 +322,663 @@ class MainActivity : ComponentActivity() {
             }
             cachedOverview.value = overview
         }
+    }
 
-        setContent {
-            val saved = savedPreferences.value
-            val darkTheme = when (saved.themeMode) {
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
+    private fun readPreferences(): SavedPreferences {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        preferences = prefs
+        val credentials = runCatching { SecureCredentials.load(prefs) }
+            .getOrDefault(SecureCredentials.Credentials("", ""))
+        return SavedPreferences(
+            themeMode = ThemeMode.fromStorageKey(prefs.getString("theme_mode", null)),
+            baseUrl = prefs.getString("base_url", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL,
+            username = credentials.username,
+            password = credentials.password,
+            loaded = true
+        )
+    }
+
+    /**
+     * Reads the pre-formatted overview in pure Kotlin. The native library is
+     * only loaded when an old installation has a raw cache but no formatted
+     * overview, and even then this runs after the first frame.
+     */
+    private fun readCachedOverview(): OverviewData {
+        val dir = filesDir.absolutePath
+        val formatted = OverviewCache.read(dir) ?: run {
+            if (!OverviewCache.hasRawCache(dir)) return OverviewData()
+            runCatching {
+                WilmaBridge.ensureLoaded()
+                WilmaBridge.getCachedOverview(dir)
+            }.getOrNull()
+        } ?: return OverviewData()
+
+        return runCatching { parseOverview(formatted) }.getOrDefault(OverviewData())
+    }
+
+    private fun setThemeMode(mode: ThemeMode) {
+        savedPreferences.value = savedPreferences.value.copy(themeMode = mode)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val prefs = preferences
+                ?: getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { preferences = it }
+            prefs.edit().putString("theme_mode", mode.name).apply()
+        }
+    }
+
+    private fun saveAccount(baseUrl: String, username: String, password: String) {
+        savedPreferences.value = savedPreferences.value.copy(
+            baseUrl = baseUrl,
+            username = username,
+            password = password
+        )
+        lifecycleScope.launch(Dispatchers.IO) {
+            val prefs = preferences
+                ?: getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { preferences = it }
+            SecureCredentials.save(prefs, username, password)
+            prefs.edit().putString("base_url", baseUrl).apply()
+        }
+    }
+
+    @Composable
+    private fun RulmaRoot() {
+        val saved = savedPreferences.value
+        val darkTheme = when (saved.themeMode) {
+            ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+        }
+
+        WilmaFastTheme(darkTheme = darkTheme) {
+            val scope = rememberCoroutineScope()
+            val cacheDir = remember { filesDir.absolutePath }
+
+            val baseUrl = saved.baseUrl
+            val username = saved.username
+            val password = saved.password
+
+            var servers by remember { mutableStateOf(DEFAULT_SERVERS) }
+            var serversFetched by remember { mutableStateOf(false) }
+            var showAccountSheet by remember { mutableStateOf(false) }
+            var accountSheetChecked by remember { mutableStateOf(false) }
+            var showSettingsSheet by remember { mutableStateOf(false) }
+
+            val firstCached = cachedOverview.value
+            var data by remember {
+                mutableStateOf(OverviewMemory.last ?: firstCached ?: OverviewData())
+            }
+            var status by remember {
+                mutableStateOf(
+                    if (OverviewMemory.last?.lessons?.isNotEmpty() == true ||
+                        firstCached?.lessons?.isNotEmpty() == true
+                    ) "Cached" else "Ready"
+                )
+            }
+            var cacheLoaded by remember {
+                mutableStateOf(OverviewMemory.last != null || firstCached != null)
+            }
+            var refreshing by remember { mutableStateOf(false) }
+            var selectedTab by remember { mutableIntStateOf(0) }
+
+            var openedMessage by remember { mutableStateOf<WilmaMessage?>(null) }
+            var openedLesson by remember { mutableStateOf<Lesson?>(null) }
+            var loadingMessageBody by remember { mutableStateOf(false) }
+
+            fun triggerSync(urlVal: String, userVal: String, passVal: String) {
+                if (userVal.isBlank() || passVal.isBlank()) {
+                    showAccountSheet = true
+                    return
+                }
+                scope.launch {
+                    refreshing = true
+                    status = "Syncing..."
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            WilmaBridge.ensureLoaded()
+                            WilmaBridge.refreshOverview(cacheDir, urlVal, userVal, passVal)
+                                ?: throw IllegalStateException("native bridge returned no data")
+                        }
+                    }
+                    result.fold(
+                        onSuccess = { raw ->
+                            val fresh = runCatching { parseOverview(raw) }
+                                .getOrElse { OverviewData(error = it.message ?: "Invalid response") }
+                            if (fresh.error != null) {
+                                status = "Error: ${fresh.error}"
+                            } else {
+                                data = fresh
+                                OverviewMemory.last = fresh
+                                status = "Synced"
+                            }
+                        },
+                        onFailure = { error ->
+                            status = "Error: ${error.message ?: "sync failed"}"
+                        }
+                    )
+                    refreshing = false
+                }
             }
 
-            WilmaFastTheme(colorTheme = saved.colorTheme, darkTheme = darkTheme) {
-                val scope = rememberCoroutineScope()
-
-                val baseUrl = saved.baseUrl
-                val username = saved.username
-                val password = saved.password
-
-                var servers by remember { mutableStateOf(DEFAULT_SERVERS) }
-                var serversFetched by remember { mutableStateOf(false) }
-                var showAccountSheet by remember { mutableStateOf(false) }
-                var accountSheetChecked by remember { mutableStateOf(false) }
-                var showSettingsSheet by remember { mutableStateOf(false) }
-
-                val firstCached = cachedOverview.value
-                var data by remember {
-                    mutableStateOf(OverviewMemory.last ?: firstCached ?: OverviewData())
-                }
-                var status by remember {
-                    mutableStateOf(
-                        if (OverviewMemory.last?.lessons?.isNotEmpty() == true ||
-                            firstCached?.lessons?.isNotEmpty() == true
-                        ) "Cached" else "Ready"
-                    )
-                }
-                var cacheLoaded by remember {
-                    mutableStateOf(OverviewMemory.last != null || firstCached != null)
-                }
-                var refreshing by remember { mutableStateOf(false) }
-                var selectedTab by remember { mutableIntStateOf(0) }
-
-                var openedMessage by remember { mutableStateOf<WilmaMessage?>(null) }
-                var openedLesson by remember { mutableStateOf<Lesson?>(null) }
-                var loadingMessageBody by remember { mutableStateOf(false) }
-
-                fun triggerSync(urlVal: String, userVal: String, passVal: String) {
-                    if (userVal.isBlank() || passVal.isBlank()) {
-                        showAccountSheet = true
-                        return
-                    }
+            fun openMessage(msg: WilmaMessage) {
+                openedMessage = msg
+                if (msg.body.isBlank()) {
                     scope.launch {
-                        refreshing = true
-                        status = "Syncing..."
-                        // Parse on the IO thread too: the overview payload can be
-                        // large and must never block the frame that shows cached data.
-                        val fresh = withContext(Dispatchers.IO) {
-                            WilmaBridge.ensureLoaded()
-                            parseOverview(
-                                WilmaBridge.refreshOverview(cacheDir, urlVal, userVal, passVal)
-                            )
-                        }
-                        if (fresh.error != null) {
-                            status = "Error: ${fresh.error}"
-                        } else {
-                            data = fresh
-                            OverviewMemory.last = fresh
-                            status = "Synced"
-                        }
-                        refreshing = false
-                    }
-                }
-
-                fun openMessage(msg: WilmaMessage) {
-                    openedMessage = msg
-                    if (msg.body.isBlank()) {
-                        scope.launch {
-                            loadingMessageBody = true
-                            val (fetchedBody, err) = withContext(Dispatchers.IO) {
+                        loadingMessageBody = true
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
                                 WilmaBridge.ensureLoaded()
-                                val raw = WilmaBridge.getMessageBody(
+                                WilmaBridge.getMessageBody(
                                     cacheDir, baseUrl, username, password, msg.id
                                 )
-                                val obj = runCatching { JSONObject(raw) }.getOrNull()
-                                obj?.optString("body").orEmpty() to
-                                    obj?.optString("error").orEmpty()
                             }
-                            val finalBody = when {
-                                fetchedBody.isNotBlank() -> fetchedBody
-                                err.isNotBlank() -> "Failed to load message: $err"
-                                else -> "(Empty message)"
-                            }
-                            openedMessage = msg.copy(body = finalBody)
-                            data = data.copy(
-                                messages = data.messages.map {
-                                    if (it.id == msg.id) it.copy(body = finalBody, unread = false) else it
-                                }
-                            )
-                            loadingMessageBody = false
                         }
+                        val raw = result.getOrNull()
+                        val obj = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
+                        val fetchedBody = obj?.optString("body").orEmpty()
+                        val err = obj?.optString("error").orEmpty()
+                            .ifEmpty { result.exceptionOrNull()?.message.orEmpty() }
+                        val finalBody = when {
+                            fetchedBody.isNotBlank() -> fetchedBody
+                            err.isNotBlank() -> "Failed to load message: $err"
+                            else -> "(Empty message)"
+                        }
+                        openedMessage = msg.copy(body = finalBody)
+                        data = data.copy(
+                            messages = data.messages.map {
+                                if (it.id == msg.id) it.copy(body = finalBody, unread = false) else it
+                            }
+                        )
+                        loadingMessageBody = false
                     }
                 }
+            }
 
-                // The cached overview is already being read off the main thread
-                // in onCreate. Apply it when it lands; if it was ready before
-                // composition, `data` was seeded from it on the first frame.
-                LaunchedEffect(cachedOverview.value) {
-                    val cached = cachedOverview.value ?: return@LaunchedEffect
-                    if (cached.lessons.isNotEmpty() ||
-                        cached.messages.isNotEmpty() ||
-                        cached.exams.isNotEmpty()
-                    ) {
-                        data = cached
-                        OverviewMemory.last = cached
-                        status = "Cached"
-                    }
-                    cacheLoaded = true
+            LaunchedEffect(cachedOverview.value) {
+                val cached = cachedOverview.value ?: return@LaunchedEffect
+                if (cached.lessons.isNotEmpty() ||
+                    cached.messages.isNotEmpty() ||
+                    cached.exams.isNotEmpty()
+                ) {
+                    data = cached
+                    OverviewMemory.last = cached
+                    status = "Cached"
                 }
+                cacheLoaded = true
+            }
 
-                // Saved credentials arrive asynchronously. Decide whether to
-                // show the account sheet only once, after the read completes.
-                LaunchedEffect(saved.loaded) {
-                    if (!saved.loaded || accountSheetChecked) return@LaunchedEffect
-                    accountSheetChecked = true
-                    if (saved.username.isBlank() || saved.password.isBlank()) {
-                        showAccountSheet = true
-                    } else {
-                        triggerSync(saved.baseUrl, saved.username, saved.password)
-                    }
+            // Saved credentials arrive asynchronously. Decide whether to show
+            // the account sheet only once, after the read completes.
+            LaunchedEffect(saved.loaded) {
+                if (!saved.loaded || accountSheetChecked) return@LaunchedEffect
+                accountSheetChecked = true
+                if (saved.username.isBlank() || saved.password.isBlank()) {
+                    showAccountSheet = true
+                } else {
+                    triggerSync(saved.baseUrl, saved.username, saved.password)
                 }
+            }
 
-                // The municipality list is only needed when the account sheet
-                // is opened. Keeping this network request out of cold start is
-                // a measurable startup win.
-                LaunchedEffect(showAccountSheet) {
-                    if (!showAccountSheet || serversFetched) return@LaunchedEffect
-                    serversFetched = true
-                    val fetched = withContext(Dispatchers.IO) {
+            // The municipality list is only needed when the account sheet is
+            // opened. Keeping this network request out of cold start is a
+            // measurable startup win.
+            LaunchedEffect(showAccountSheet) {
+                if (!showAccountSheet || serversFetched) return@LaunchedEffect
+                serversFetched = true
+                val fetched = withContext(Dispatchers.IO) {
+                    runCatching {
                         WilmaBridge.ensureLoaded()
-                        parseWilmaServers(WilmaBridge.fetchWilmaServers())
-                    }
-                    servers = fetched
+                        WilmaBridge.fetchWilmaServers()
+                    }.getOrNull()
                 }
+                if (fetched != null) servers = parseWilmaServers(fetched)
+            }
 
-                Scaffold(
-                    modifier = Modifier.fillMaxSize(),
-                    topBar = {
-                        Column {
-                            TopAppBar(
-                                title = {
-                                    Column {
-                                        Text(
-                                            when (selectedTab) {
-                                                0 -> "Schedule"
-                                                1 -> "Messages"
-                                                else -> "Exams"
-                                            },
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            status,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                },
-                                actions = {
-                                    Box(
-                                        modifier = Modifier.size(48.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (refreshing) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(20.dp),
-                                                strokeWidth = 2.dp
-                                            )
-                                        } else {
-                                            IconButton(
-                                                onClick = { triggerSync(baseUrl, username, password) }
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Sync,
-                                                    contentDescription = "Auto-Sync now"
-                                                )
-                                            }
-                                        }
-                                    }
-                                    IconButton(onClick = { showAccountSheet = true }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AccountCircle,
-                                            contentDescription = "Account"
-                                        )
-                                    }
-                                    IconButton(onClick = { showSettingsSheet = true }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Settings,
-                                            contentDescription = "Settings"
-                                        )
-                                    }
-                                },
-                                colors = TopAppBarDefaults.topAppBarColors(
-                                    containerColor = MaterialTheme.colorScheme.surface
-                                )
-                            )
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
-                        }
-                    },
-                ) { pad ->
-                    RulmaMainPagerScreen(
-                        selectedTab = selectedTab,
-                        onSelectedTabChange = { selectedTab = it },
-                        messagesCount = data.messages.size,
-                        examsCount = data.exams.size,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(pad),
-                        scheduleContent = {
-                            val schedule = remember(data.lessons) {
-                                ScheduleUiData(data.lessons)
-                            }
-                            ScheduleScreen(
-                                data = schedule,
-                                loading = !cacheLoaded,
-                                onLessonClick = { openedLesson = it },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        },
-                        messagesContent = {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                if (data.messages.isEmpty()) {
-                                    Box(Modifier.fillMaxSize().padding(24.dp)) {
-                                        Text(
-                                            "No messages found.",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                topBar = {
+                    Column {
+                        TopAppBar(
+                            title = {
+                                Column {
+                                    Text(
+                                        when (selectedTab) {
+                                            0 -> "Schedule"
+                                            1 -> "Messages"
+                                            else -> "Exams"
+                                        },
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        status,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            },
+                            actions = {
+                                if (refreshing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier
+                                            .padding(horizontal = 12.dp)
+                                            .size(20.dp),
+                                        strokeWidth = 2.dp
+                                    )
                                 } else {
-                                    RubberBandOverscrollContainer(
-                                        modifier = Modifier.fillMaxSize(),
-                                        resetKey = data.messages
-                                    ) { scrollModifier ->
-                                        LazyColumn(
-                                            modifier = scrollModifier,
-                                            contentPadding = PaddingValues(bottom = 8.dp)
-                                        ) {
-                                            items(data.messages, key = { it.id }) { msg ->
-                                                Column(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable { openMessage(msg) }
-                                                        .defaultMinSize(minHeight = 56.dp)
-                                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    TextButton(
+                                        onClick = { triggerSync(baseUrl, username, password) }
+                                    ) {
+                                        Text("Sync")
+                                    }
+                                }
+                                TextButton(onClick = { showAccountSheet = true }) {
+                                    Text("Account")
+                                }
+                                TextButton(onClick = { showSettingsSheet = true }) {
+                                    Text("Settings")
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surface
+                            )
+                        )
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                    }
+                },
+            ) { pad ->
+                RulmaMainPagerScreen(
+                    selectedTab = selectedTab,
+                    onSelectedTabChange = { selectedTab = it },
+                    messagesCount = data.messages.size,
+                    examsCount = data.exams.size,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(pad),
+                    scheduleContent = {
+                        val schedule = remember(data.lessons) {
+                            ScheduleUiData(data.lessons)
+                        }
+                        ScheduleScreen(
+                            data = schedule,
+                            loading = !cacheLoaded,
+                            onLessonClick = { openedLesson = it },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    },
+                    messagesContent = {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (data.messages.isEmpty()) {
+                                Box(Modifier.fillMaxSize().padding(24.dp)) {
+                                    Text(
+                                        "No messages found.",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                RubberBandOverscrollContainer(
+                                    modifier = Modifier.fillMaxSize(),
+                                    resetKey = data.messages
+                                ) { scrollModifier ->
+                                    LazyColumn(
+                                        modifier = scrollModifier,
+                                        contentPadding = PaddingValues(bottom = 8.dp)
+                                    ) {
+                                        items(data.messages, key = { it.id }) { msg ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { openMessage(msg) }
+                                                    .defaultMinSize(minHeight = 56.dp)
+                                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween
-                                                    ) {
+                                                    Text(
+                                                        if (msg.unread) "• ${msg.subject}" else msg.subject,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = if (msg.unread) FontWeight.Bold else FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        color = if (msg.unread) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        },
+                                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                                    )
+                                                    if (msg.date.isNotEmpty()) {
                                                         Text(
-                                                            if (msg.unread) "• ${msg.subject}" else msg.subject,
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                            fontWeight = if (msg.unread) FontWeight.Bold else FontWeight.SemiBold,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            color = if (msg.unread) {
-                                                                MaterialTheme.colorScheme.primary
-                                                            } else {
-                                                                MaterialTheme.colorScheme.onSurface
-                                                            },
-                                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                                        )
-                                                        if (msg.date.isNotEmpty()) {
-                                                            Text(
-                                                                msg.date,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
-                                                        }
-                                                    }
-                                                    if (msg.sender.isNotEmpty()) {
-                                                        Spacer(Modifier.height(2.dp))
-                                                        Text(
-                                                            msg.sender,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.primary
-                                                        )
-                                                    }
-                                                    if (msg.body.isNotEmpty()) {
-                                                        Spacer(Modifier.height(3.dp))
-                                                        Text(
-                                                            msg.body,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            maxLines = 2,
-                                                            overflow = TextOverflow.Ellipsis,
+                                                            msg.date,
+                                                            style = MaterialTheme.typography.labelSmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
                                                     }
                                                 }
-                                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        examsContent = {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                if (data.exams.isEmpty()) {
-                                    Box(Modifier.fillMaxSize().padding(24.dp)) {
-                                        Text(
-                                            "No exams cached yet.",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                } else {
-                                    RubberBandOverscrollContainer(
-                                        modifier = Modifier.fillMaxSize(),
-                                        resetKey = data.exams
-                                    ) { scrollModifier ->
-                                        LazyColumn(
-                                            modifier = scrollModifier,
-                                            contentPadding = PaddingValues(bottom = 8.dp)
-                                        ) {
-                                            items(data.exams) { ex ->
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .defaultMinSize(minHeight = 56.dp)
-                                                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                                        Text(
-                                                            ex.course,
-                                                            style = MaterialTheme.typography.bodyLarge,
-                                                            fontWeight = FontWeight.Medium
-                                                        )
-                                                        val info = listOf(ex.name, ex.date, ex.teacher)
-                                                            .filter { it.isNotEmpty() }
-                                                            .joinToString(" · ")
-                                                        if (info.isNotEmpty()) {
-                                                            Text(
-                                                                info,
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
-                                                        }
-                                                    }
-                                                    Column(horizontalAlignment = Alignment.End) {
-                                                        Text(
-                                                            ex.grade,
-                                                            style = MaterialTheme.typography.titleLarge,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = MaterialTheme.colorScheme.primary
-                                                        )
-                                                        if (ex.verbal.isNotEmpty()) {
-                                                            Text(
-                                                                ex.verbal,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
-                                                        }
-                                                    }
+                                                if (msg.sender.isNotEmpty()) {
+                                                    Spacer(Modifier.height(2.dp))
+                                                    Text(
+                                                        msg.sender,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
                                                 }
-                                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                                if (msg.body.isNotEmpty()) {
+                                                    Spacer(Modifier.height(3.dp))
+                                                    Text(
+                                                        msg.body,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
                                             }
+                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                                         }
                                     }
                                 }
                             }
                         }
-                    )
-                }
-
-                openedMessage?.let { msg ->
-                    ModalBottomSheet(onDismissRequest = { openedMessage = null }) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 8.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                msg.subject,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            val meta = listOf(msg.sender, msg.date)
-                                .filter { it.isNotEmpty() }
-                                .joinToString(" · ")
-                            if (meta.isNotEmpty()) {
-                                Text(
-                                    meta,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            HorizontalDivider()
-                            if (loadingMessageBody && msg.body.isBlank()) {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator()
-                                }
-                            } else {
-                                Text(
-                                    msg.body.ifBlank { "(No message content)" },
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                            Spacer(Modifier.height(24.dp))
-                        }
-                    }
-                }
-
-                openedLesson?.let { lesson ->
-                    val lessonSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                    ModalBottomSheet(
-                        onDismissRequest = { openedLesson = null },
-                        sheetState = lessonSheetState
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 20.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                lesson.name,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (lesson.courseCode.isNotBlank()) {
-                                Text(
-                                    lesson.courseCode,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Text(
-                                listOf(formatDateChip(lesson.date), "${lesson.start}–${lesson.end}")
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" · "),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            val lessonMeta = listOf(lesson.room, lesson.teacher)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" · ")
-                            if (lessonMeta.isNotEmpty()) {
-                                Text(
-                                    lessonMeta,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            HorizontalDivider()
-                            LessonDetailsSection(
-                                title = "Homework · Läksyt",
-                                emptyText = "Ei merkittyjä läksyjä",
-                                isEmpty = lesson.homework.isEmpty()
-                            ) {
-                                lesson.homework.forEach { item ->
-                                    Text("• $item", style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                            LessonDetailsSection(
-                                title = "Lesson notes · Tuntimerkinnät",
-                                emptyText = "Ei tuntimerkintöjä",
-                                isEmpty = lesson.notes.isEmpty()
-                            ) {
-                                lesson.notes.forEach { note ->
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        if (note.topic.isNotBlank()) {
-                                            Text(
-                                                note.topic,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                        if (note.note.isNotBlank()) {
-                                            Text(note.note, style = MaterialTheme.typography.bodyMedium)
-                                        }
-                                        if (note.teacher.isNotBlank()) {
-                                            Text(
-                                                note.teacher,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(24.dp))
-                        }
-                    }
-                }
-
-                if (showSettingsSheet) {
-                    SettingsSheet(
-                        colorTheme = saved.colorTheme,
-                        onColorThemeChange = { theme ->
-                            updateSavedPreferences { it.copy(colorTheme = theme) }
-                        },
-                        themeMode = saved.themeMode,
-                        onThemeModeChange = { mode ->
-                            updateSavedPreferences { it.copy(themeMode = mode) }
-                        },
-                        darkTheme = darkTheme,
-                        onDismissRequest = { showSettingsSheet = false }
-                    )
-                }
-
-                if (showAccountSheet) {
-                    var draftUrl by remember(baseUrl) { mutableStateOf(baseUrl) }
-                    var serverQuery by remember { mutableStateOf("") }
-                    var draftUser by remember(username) { mutableStateOf(username) }
-                    var draftPass by remember(password) { mutableStateOf(password) }
-
-                    val filteredServers = remember(servers, serverQuery) {
-                        val q = serverQuery.trim().lowercase()
-                        if (q.isEmpty()) servers.take(25)
-                        else servers.filter {
-                            it.name.lowercase().contains(q) || it.url.lowercase().contains(q)
-                        }.take(25)
-                    }
-
-                    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                    ModalBottomSheet(
-                        onDismissRequest = { showAccountSheet = false },
-                        sheetState = sheetState
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .imePadding()
-                                .padding(horizontal = 20.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text("Wilma Account", style = MaterialTheme.typography.titleLarge)
-
-                            OutlinedTextField(
-                                value = serverQuery,
-                                onValueChange = { serverQuery = it },
-                                label = { Text("Search municipality or school (${servers.size})") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(filteredServers) { srv ->
-                                    FilterChip(
-                                        selected = draftUrl.trimEnd('/') == srv.url,
-                                        onClick = { draftUrl = srv.url },
-                                        label = { Text(srv.name) }
+                    },
+                    examsContent = {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (data.exams.isEmpty()) {
+                                Box(Modifier.fillMaxSize().padding(24.dp)) {
+                                    Text(
+                                        "No exams cached yet.",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                            }
-
-                            OutlinedTextField(
-                                value = draftUrl,
-                                onValueChange = { draftUrl = it },
-                                label = { Text("Wilma URL (or enter any custom URL)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = draftUser,
-                                onValueChange = { draftUser = it },
-                                label = { Text("Username / Email") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = draftPass,
-                                onValueChange = { draftPass = it },
-                                label = { Text("Password") },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Button(
-                                onClick = {
-                                    val cleanUrl = draftUrl.trim().ifEmpty { DEFAULT_BASE_URL }
-                                    val cleanUser = draftUser.trim()
-                                    val cleanPass = draftPass
-                                    updateSavedPreferences {
-                                        it.copy(
-                                            baseUrl = cleanUrl,
-                                            username = cleanUser,
-                                            password = cleanPass
-                                        )
+                            } else {
+                                RubberBandOverscrollContainer(
+                                    modifier = Modifier.fillMaxSize(),
+                                    resetKey = data.exams
+                                ) { scrollModifier ->
+                                    LazyColumn(
+                                        modifier = scrollModifier,
+                                        contentPadding = PaddingValues(bottom = 8.dp)
+                                    ) {
+                                        items(data.exams) { ex ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 56.dp)
+                                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                                    Text(
+                                                        ex.course,
+                                                        style = MaterialTheme.typography.bodyLarge,
+                                                        fontWeight = FontWeight.Medium
+                                                    )
+                                                    val info = listOf(ex.name, ex.date, ex.teacher)
+                                                        .filter { it.isNotEmpty() }
+                                                        .joinToString(" · ")
+                                                    if (info.isNotEmpty()) {
+                                                        Text(
+                                                            info,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                                Column(horizontalAlignment = Alignment.End) {
+                                                    Text(
+                                                        ex.grade,
+                                                        style = MaterialTheme.typography.titleLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                    if (ex.verbal.isNotEmpty()) {
+                                                        Text(
+                                                            ex.verbal,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                        }
                                     }
-                                    showAccountSheet = false
-                                    triggerSync(cleanUrl, cleanUser, cleanPass)
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Save & Sync")
+                                }
                             }
-                            Spacer(Modifier.height(120.dp))
                         }
+                    }
+                )
+            }
+
+            openedMessage?.let { msg ->
+                ModalBottomSheet(onDismissRequest = { openedMessage = null }) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            msg.subject,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        val meta = listOf(msg.sender, msg.date)
+                            .filter { it.isNotEmpty() }
+                            .joinToString(" · ")
+                        if (meta.isNotEmpty()) {
+                            Text(
+                                meta,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        HorizontalDivider()
+                        if (loadingMessageBody && msg.body.isBlank()) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                        } else {
+                            Text(
+                                msg.body.ifBlank { "(No message content)" },
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        Spacer(Modifier.height(24.dp))
                     }
                 }
             }
-        }
-    }
 
-    /**
-     * Applies a preference change immediately to the in-memory snapshot and
-     * persists it on the IO dispatcher. No SharedPreferences call ever runs on
-     * the main thread, including first launch.
-     */
-    private fun updateSavedPreferences(transform: (SavedPreferences) -> SavedPreferences) {
-        val updated = transform(savedPreferences.value)
-        savedPreferences.value = updated
-        lifecycleScope.launch(Dispatchers.IO) {
-            val prefs = preferences
-                ?: getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { preferences = it }
-            prefs.edit()
-                .putString("theme_mode", updated.themeMode.name)
-                .putString("color_theme", updated.colorTheme.storageKey)
-                .putString("base_url", updated.baseUrl)
-                .putString("username", updated.username)
-                .putString("password", updated.password)
-                .apply()
+            openedLesson?.let { lesson ->
+                val lessonSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ModalBottomSheet(
+                    onDismissRequest = { openedLesson = null },
+                    sheetState = lessonSheetState
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            lesson.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (lesson.courseCode.isNotBlank()) {
+                            Text(
+                                lesson.courseCode,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            listOf(formatDateChip(lesson.date), "${lesson.start}–${lesson.end}")
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val lessonMeta = listOf(lesson.room, lesson.teacher)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                        if (lessonMeta.isNotEmpty()) {
+                            Text(
+                                lessonMeta,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        HorizontalDivider()
+                        LessonDetailsSection(
+                            title = "Homework · Läksyt",
+                            emptyText = "Ei merkittyjä läksyjä",
+                            isEmpty = lesson.homework.isEmpty()
+                        ) {
+                            lesson.homework.forEach { item ->
+                                Text("• $item", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        LessonDetailsSection(
+                            title = "Lesson notes · Tuntimerkinnät",
+                            emptyText = "Ei tuntimerkintöjä",
+                            isEmpty = lesson.notes.isEmpty()
+                        ) {
+                            lesson.notes.forEach { note ->
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    if (note.topic.isNotBlank()) {
+                                        Text(
+                                            note.topic,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    if (note.note.isNotBlank()) {
+                                        Text(note.note, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    if (note.teacher.isNotBlank()) {
+                                        Text(
+                                            note.teacher,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(24.dp))
+                    }
+                }
+            }
+
+            if (showSettingsSheet) {
+                SettingsSheet(
+                    themeMode = saved.themeMode,
+                    onThemeModeChange = { mode -> setThemeMode(mode) },
+                    onSyncNow = {
+                        showSettingsSheet = false
+                        triggerSync(baseUrl, username, password)
+                    },
+                    onDismissRequest = { showSettingsSheet = false }
+                )
+            }
+
+            if (showAccountSheet) {
+                var draftUrl by remember(baseUrl) { mutableStateOf(baseUrl) }
+                var serverQuery by remember { mutableStateOf("") }
+                var draftUser by remember(username) { mutableStateOf(username) }
+                var draftPass by remember(password) { mutableStateOf(password) }
+
+                val filteredServers = remember(servers, serverQuery) {
+                    val q = serverQuery.trim().lowercase()
+                    if (q.isEmpty()) servers.take(25)
+                    else servers.filter {
+                        it.name.lowercase().contains(q) || it.url.lowercase().contains(q)
+                    }.take(25)
+                }
+
+                val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ModalBottomSheet(
+                    onDismissRequest = { showAccountSheet = false },
+                    sheetState = sheetState
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .imePadding()
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Wilma Account", style = MaterialTheme.typography.titleLarge)
+
+                        OutlinedTextField(
+                            value = serverQuery,
+                            onValueChange = { serverQuery = it },
+                            label = { Text("Search municipality or school (${servers.size})") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(filteredServers) { srv ->
+                                FilterChip(
+                                    selected = draftUrl.trimEnd('/') == srv.url,
+                                    onClick = { draftUrl = srv.url },
+                                    label = { Text(srv.name) }
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = draftUrl,
+                            onValueChange = { draftUrl = it },
+                            label = { Text("Wilma URL (or enter any custom URL)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = draftUser,
+                            onValueChange = { draftUser = it },
+                            label = { Text("Username / Email") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = draftPass,
+                            onValueChange = { draftPass = it },
+                            label = { Text("Password") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Button(
+                            onClick = {
+                                val cleanUrl = draftUrl.trim().ifEmpty { DEFAULT_BASE_URL }
+                                val cleanUser = draftUser.trim()
+                                val cleanPass = draftPass
+                                saveAccount(cleanUrl, cleanUser, cleanPass)
+                                showAccountSheet = false
+                                triggerSync(cleanUrl, cleanUser, cleanPass)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Save & Sync")
+                        }
+                        Spacer(Modifier.height(120.dp))
+                    }
+                }
+            }
         }
     }
 }

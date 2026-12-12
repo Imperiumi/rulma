@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.WilmaFast" parent="android:Theme.Material.Light.NoActionBar" />
+    <!--
+      The launch window paints the brand colour immediately, so the system
+      splash can hand over to the app without a white flash. Compose is
+      installed after that first frame (see MainActivity).
+    -->
+    <style name="Theme.WilmaFast" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/brand_red</item>
+        <item name="android:colorAccent">@color/brand_red</item>
+    </style>
 </resources>

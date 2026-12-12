@@ -14,15 +14,15 @@ In my experience the Wilma app can be extremely slow and have reeeeeaaaally long
 
 ## Is it AI slop?
 
-Yes, AI was used to build this. I made this app to make my own life easier. I am not forcing anybody else to use this. I only published it just in case if anybody else has been experiencing the same issue and wanted a fix for it without going trough all the same hassle as i.
+Yes, parts of the code were generated and fixed with deepseek. I have not yet looked trough all the code myself, so bugs are possible
 
 ## Features
 
-As of right now you can check your schedule, messages, and exams in Rulma. On the phone that i compared Rulma and Wilma on, Wilma took around 9 seconds to load the main page UI, while Rulma took about **0.208** seconds. That is **43X** faster than the normal Wilma. The login page currently has 19 schools/districts as quick picks, but if yours isnt on there you can just change the URL in the text field, for example change 'https://tampere.inschool.fi' to 'https://helsinki.inschool.fi'. 
+As of right now you can check your schedule, homework and lesson notes (currently only from the latest lesson) messages, and exams in Rulma. On the phone that i compared Rulma and Wilma on, Wilma took around 9 seconds to show the mainpage, while Rulma took about **0.2** seconds. That is **~45X** faster than the normal Wilma. The login page currently has 19 schools/districts as quick picks, but if yours isnt on there you can just change the URL in the text field, for example change 'https://tampere.inschool.fi' to 'https://helsinki.inschool.fi'. 
 
 ## Roadmap
 
-Planned features that ARE going to be in the app: 1. Offline mode: User would have full access to cached schedule, messages, exams etc. 2. Nightly builds (maybe)
+Planned features that ARE going to be in the app: 1. Offline mode: App currently DOES work in offline, but offline message bodies are planned. 2. Nightly builds (maybe)
 
 ## How does it work? 
 
@@ -31,6 +31,9 @@ So, you put all your credentials in the app, then kotlin passes those to WilmaBr
 Cold start paints a static launch frame first, then reads the pre-formatted schedule cache in Kotlin on a background thread. The Rust library is only loaded when a sync (or an old cache migration) actually needs it. Backups and cleartext traffic are disabled.
 
 ## Building
+
+The `.apk` is signed with the maintainer key, so you cant build an update compatible one if you don't have it. 
+also installDebug installs as fi.sakky.wilmafast.debug
 
 1. Build the Rust native library (`wilma-cache`) for the packaged ABIs:
    ```sh

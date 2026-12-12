@@ -1,9 +1,11 @@
 package fi.sakky.wilmafast
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.lifecycleScope
 import fi.sakky.wilmafast.ui.*
 import fi.sakky.wilmafast.ui.theme.AppColorTheme
 import fi.sakky.wilmafast.ui.theme.ThemeMode
@@ -58,6 +60,24 @@ val DEFAULT_SERVERS = listOf(
     WilmaServer("Salpaus", "https://salpaus.inschool.fi"),
     WilmaServer("Vaasa", "https://vaasa.inschool.fi"),
     WilmaServer("Vamia", "https://vamia.inschool.fi")
+)
+
+private const val PREFS_NAME = "wilma_prefs"
+private const val DEFAULT_BASE_URL = "https://sakky.inschool.fi"
+
+/**
+ * Immutable snapshot of everything persisted in [PREFS_NAME]. Loading it as a
+ * single snapshot lets MainActivity start composing immediately with defaults
+ * while one background read fills in the saved values.
+ */
+@Immutable
+data class SavedPreferences(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val colorTheme: AppColorTheme = AppColorTheme.DEFAULT,
+    val baseUrl: String = DEFAULT_BASE_URL,
+    val username: String = "",
+    val password: String = "",
+    val loaded: Boolean = false
 )
 
 fun parseWilmaServers(raw: String): List<WilmaServer> {
@@ -240,50 +260,85 @@ fun formatDateChip(isoDate: String): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
+    private val savedPreferences = mutableStateOf(SavedPreferences())
+    private val cachedOverview = mutableStateOf<OverviewData?>(null)
+
+    @Volatile
+    private var preferences: SharedPreferences? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val cacheDir = filesDir.absolutePath
-        val prefs = getSharedPreferences("wilma_prefs", Context.MODE_PRIVATE)
+
+        // Kick off both disk reads before the first frame, but never on the
+        // main thread. Compose starts immediately with in-memory/default state
+        // and receives the saved values as soon as the reads finish.
+        lifecycleScope.launch {
+            val snapshot = withContext(Dispatchers.IO) {
+                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                preferences = prefs
+                SavedPreferences(
+                    themeMode = ThemeMode.fromStorageKey(prefs.getString("theme_mode", null)),
+                    colorTheme = AppColorTheme.fromStorageKey(prefs.getString("color_theme", null)),
+                    baseUrl = prefs.getString("base_url", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL,
+                    username = prefs.getString("username", "") ?: "",
+                    password = prefs.getString("password", "") ?: "",
+                    loaded = true
+                )
+            }
+            savedPreferences.value = snapshot
+        }
+        lifecycleScope.launch {
+            val overview = withContext(Dispatchers.IO) {
+                runCatching {
+                    WilmaBridge.ensureLoaded()
+                    parseOverview(WilmaBridge.getCachedOverview(cacheDir))
+                }.getOrDefault(OverviewData())
+            }
+            if (overview.lessons.isNotEmpty() ||
+                overview.messages.isNotEmpty() ||
+                overview.exams.isNotEmpty()
+            ) {
+                OverviewMemory.last = overview
+            }
+            cachedOverview.value = overview
+        }
 
         setContent {
-            var themeMode by remember {
-                mutableStateOf(
-                    ThemeMode.fromStorageKey(prefs.getString("theme_mode", null))
-                )
-            }
-            var colorTheme by remember {
-                mutableStateOf(
-                    AppColorTheme.fromStorageKey(prefs.getString("color_theme", null))
-                )
-            }
-            val darkTheme = when (themeMode) {
+            val saved = savedPreferences.value
+            val darkTheme = when (saved.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
 
-            WilmaFastTheme(colorTheme = colorTheme, darkTheme = darkTheme) {
+            WilmaFastTheme(colorTheme = saved.colorTheme, darkTheme = darkTheme) {
                 val scope = rememberCoroutineScope()
 
-                var baseUrl by remember {
-                    mutableStateOf(prefs.getString("base_url", "https://sakky.inschool.fi") ?: "https://sakky.inschool.fi")
-                }
-                var username by remember { mutableStateOf(prefs.getString("username", "") ?: "") }
-                var password by remember { mutableStateOf(prefs.getString("password", "") ?: "") }
+                val baseUrl = saved.baseUrl
+                val username = saved.username
+                val password = saved.password
 
                 var servers by remember { mutableStateOf(DEFAULT_SERVERS) }
-                var showAccountSheet by remember {
-                    mutableStateOf(username.isBlank() || password.isBlank())
-                }
+                var serversFetched by remember { mutableStateOf(false) }
+                var showAccountSheet by remember { mutableStateOf(false) }
+                var accountSheetChecked by remember { mutableStateOf(false) }
                 var showSettingsSheet by remember { mutableStateOf(false) }
 
-                var data by remember { mutableStateOf(OverviewMemory.last ?: OverviewData()) }
+                val firstCached = cachedOverview.value
+                var data by remember {
+                    mutableStateOf(OverviewMemory.last ?: firstCached ?: OverviewData())
+                }
                 var status by remember {
                     mutableStateOf(
-                        if (OverviewMemory.last?.lessons?.isNotEmpty() == true) "Cached" else "Ready"
+                        if (OverviewMemory.last?.lessons?.isNotEmpty() == true ||
+                            firstCached?.lessons?.isNotEmpty() == true
+                        ) "Cached" else "Ready"
                     )
                 }
-                var cacheLoaded by remember { mutableStateOf(OverviewMemory.last != null) }
+                var cacheLoaded by remember {
+                    mutableStateOf(OverviewMemory.last != null || firstCached != null)
+                }
                 var refreshing by remember { mutableStateOf(false) }
                 var selectedTab by remember { mutableIntStateOf(0) }
 
@@ -302,6 +357,7 @@ class MainActivity : ComponentActivity() {
                         // Parse on the IO thread too: the overview payload can be
                         // large and must never block the frame that shows cached data.
                         val fresh = withContext(Dispatchers.IO) {
+                            WilmaBridge.ensureLoaded()
                             parseOverview(
                                 WilmaBridge.refreshOverview(cacheDir, urlVal, userVal, passVal)
                             )
@@ -323,6 +379,7 @@ class MainActivity : ComponentActivity() {
                         scope.launch {
                             loadingMessageBody = true
                             val (fetchedBody, err) = withContext(Dispatchers.IO) {
+                                WilmaBridge.ensureLoaded()
                                 val raw = WilmaBridge.getMessageBody(
                                     cacheDir, baseUrl, username, password, msg.id
                                 )
@@ -346,25 +403,46 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(Unit) {
-                val cached = withContext(Dispatchers.IO) {
-                    WilmaBridge.ensureLoaded()
-                    parseOverview(WilmaBridge.getCachedOverview(cacheDir))
+                // The cached overview is already being read off the main thread
+                // in onCreate. Apply it when it lands; if it was ready before
+                // composition, `data` was seeded from it on the first frame.
+                LaunchedEffect(cachedOverview.value) {
+                    val cached = cachedOverview.value ?: return@LaunchedEffect
+                    if (cached.lessons.isNotEmpty() ||
+                        cached.messages.isNotEmpty() ||
+                        cached.exams.isNotEmpty()
+                    ) {
+                        data = cached
+                        OverviewMemory.last = cached
+                        status = "Cached"
+                    }
+                    cacheLoaded = true
                 }
-                if (cached.lessons.isNotEmpty() || cached.messages.isNotEmpty() || cached.exams.isNotEmpty()) {
-                    data = cached
-                    OverviewMemory.last = cached
-                    status = "Cached"
+
+                // Saved credentials arrive asynchronously. Decide whether to
+                // show the account sheet only once, after the read completes.
+                LaunchedEffect(saved.loaded) {
+                    if (!saved.loaded || accountSheetChecked) return@LaunchedEffect
+                    accountSheetChecked = true
+                    if (saved.username.isBlank() || saved.password.isBlank()) {
+                        showAccountSheet = true
+                    } else {
+                        triggerSync(saved.baseUrl, saved.username, saved.password)
+                    }
                 }
-                cacheLoaded = true
-                launch(Dispatchers.IO) {
-                    val fetched = parseWilmaServers(WilmaBridge.fetchWilmaServers())
-                    withContext(Dispatchers.Main) { servers = fetched }
+
+                // The municipality list is only needed when the account sheet
+                // is opened. Keeping this network request out of cold start is
+                // a measurable startup win.
+                LaunchedEffect(showAccountSheet) {
+                    if (!showAccountSheet || serversFetched) return@LaunchedEffect
+                    serversFetched = true
+                    val fetched = withContext(Dispatchers.IO) {
+                        WilmaBridge.ensureLoaded()
+                        parseWilmaServers(WilmaBridge.fetchWilmaServers())
+                    }
+                    servers = fetched
                 }
-                if (username.isNotBlank() && password.isNotBlank()) {
-                    triggerSync(baseUrl, username, password)
-                }
-            }
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -728,15 +806,13 @@ class MainActivity : ComponentActivity() {
 
                 if (showSettingsSheet) {
                     SettingsSheet(
-                        colorTheme = colorTheme,
+                        colorTheme = saved.colorTheme,
                         onColorThemeChange = { theme ->
-                            colorTheme = theme
-                            prefs.edit().putString("color_theme", theme.storageKey).apply()
+                            updateSavedPreferences { it.copy(colorTheme = theme) }
                         },
-                        themeMode = themeMode,
+                        themeMode = saved.themeMode,
                         onThemeModeChange = { mode ->
-                            themeMode = mode
-                            prefs.edit().putString("theme_mode", mode.name).apply()
+                            updateSavedPreferences { it.copy(themeMode = mode) }
                         },
                         darkTheme = darkTheme,
                         onDismissRequest = { showSettingsSheet = false }
@@ -815,17 +891,16 @@ class MainActivity : ComponentActivity() {
 
                             Button(
                                 onClick = {
-                                    val cleanUrl = draftUrl.trim().ifEmpty { "https://sakky.inschool.fi" }
+                                    val cleanUrl = draftUrl.trim().ifEmpty { DEFAULT_BASE_URL }
                                     val cleanUser = draftUser.trim()
                                     val cleanPass = draftPass
-                                    baseUrl = cleanUrl
-                                    username = cleanUser
-                                    password = cleanPass
-                                    prefs.edit()
-                                        .putString("base_url", cleanUrl)
-                                        .putString("username", cleanUser)
-                                        .putString("password", cleanPass)
-                                        .apply()
+                                    updateSavedPreferences {
+                                        it.copy(
+                                            baseUrl = cleanUrl,
+                                            username = cleanUser,
+                                            password = cleanPass
+                                        )
+                                    }
                                     showAccountSheet = false
                                     triggerSync(cleanUrl, cleanUser, cleanPass)
                                 },
@@ -838,6 +913,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Applies a preference change immediately to the in-memory snapshot and
+     * persists it on the IO dispatcher. No SharedPreferences call ever runs on
+     * the main thread, including first launch.
+     */
+    private fun updateSavedPreferences(transform: (SavedPreferences) -> SavedPreferences) {
+        val updated = transform(savedPreferences.value)
+        savedPreferences.value = updated
+        lifecycleScope.launch(Dispatchers.IO) {
+            val prefs = preferences
+                ?: getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { preferences = it }
+            prefs.edit()
+                .putString("theme_mode", updated.themeMode.name)
+                .putString("color_theme", updated.colorTheme.storageKey)
+                .putString("base_url", updated.baseUrl)
+                .putString("username", updated.username)
+                .putString("password", updated.password)
+                .apply()
         }
     }
 }

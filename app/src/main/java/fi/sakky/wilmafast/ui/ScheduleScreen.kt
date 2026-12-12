@@ -33,7 +33,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,9 +67,9 @@ fun ScheduleScreen(
         buildScheduleModel(data.lessons, LocalDate.now(), LocalTime.now())
     }
 
-    // Remember the user's explicit choice, but fall back to the smart target
-    // when that date disappears after a refresh.
-    var pickedDate by rememberSaveable { mutableStateOf("") }
+    // Do not restore a stale picked day across launches: the first view of the
+    // schedule must always open on today / the next active lesson day.
+    var pickedDate by remember { mutableStateOf("") }
     val selectedDate = pickedDate.takeIf { it in model.lessonsByDate }
         ?: defaultSelectedDate(model.dates, model.targetDate)
         ?: model.targetDate
@@ -134,15 +133,14 @@ private fun DaySelector(
     onSelectDate: (String) -> Unit
 ) {
     val listState = rememberLazyListState()
-    var initialScrollDone by remember { mutableStateOf(false) }
 
-    LaunchedEffect(dates) {
-        if (initialScrollDone) return@LaunchedEffect
-        val index = dates.indexOf(selectedDate)
+    LaunchedEffect(dates, selectedDate) {
+        val index = dayScrollIndex(dates, selectedDate)
         if (index >= 0) {
-            // Keep one chip of context to the left when jumping to today.
-            listState.scrollToItem((index - 1).coerceAtLeast(0))
-            initialScrollDone = true
+            // Put the active day at the leading edge. The old `index - 1`
+            // scroll left the last cached lesson (for example 25.11) visible
+            // at the start of the bar even though today was selected.
+            listState.scrollToItem(index)
         }
     }
 
@@ -369,6 +367,14 @@ internal fun computeTargetDate(
 
 internal fun defaultSelectedDate(dates: List<String>, targetDate: String): String? {
     return dates.firstOrNull { it >= targetDate } ?: dates.lastOrNull()
+}
+
+/**
+ * Index the day bar should scroll to so the active day is the first visible
+ * chip. Returns -1 only when the date is not in the list.
+ */
+internal fun dayScrollIndex(dates: List<String>, selectedDate: String): Int {
+    return dates.indexOf(selectedDate)
 }
 
 internal fun parseLessonTime(raw: String): LocalTime? {

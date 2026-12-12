@@ -27,12 +27,7 @@ enum class AppColorTheme(
     ICON_VIBRANT(
         "icon_vibrant",
         "Icon Vibrant",
-        "Bold ember orange, straight from the Rulma icon"
-    ),
-    ELECTRIC_BLUE(
-        "electric_blue",
-        "Electric Blue",
-        "Cobalt and cyan with crisp, cool surfaces"
+        "Exact Rulma icon rust with rich warm accents"
     ),
     EMERALD(
         "emerald",
@@ -109,18 +104,18 @@ internal data class ThemePalette(
 
 private val IconVibrantLight = ThemePalette(
     accent = AccentPalette(
-        primary = Color(0xFFD34516),
+        primary = IconRust,
         onPrimary = Color(0xFFFFFFFF),
         primaryContainer = Color(0xFFFFD8C9),
         onPrimaryContainer = Color(0xFF3B0A00),
-        secondary = Color(0xFF006A6A),
+        secondary = Color(0xFF8E3B1F),
         onSecondary = Color(0xFFFFFFFF),
-        secondaryContainer = Color(0xFF9CF1EF),
-        onSecondaryContainer = Color(0xFF002020),
-        tertiary = Color(0xFF8F4E00),
+        secondaryContainer = Color(0xFFFFD9C9),
+        onSecondaryContainer = Color(0xFF3A0E00),
+        tertiary = Color(0xFF7A5200),
         onTertiary = Color(0xFFFFFFFF),
-        tertiaryContainer = Color(0xFFFFDDB0),
-        onTertiaryContainer = Color(0xFF2E1500),
+        tertiaryContainer = Color(0xFFFFD166),
+        onTertiaryContainer = Color(0xFF2A1A00),
         inversePrimary = Color(0xFFFFB59B)
     ),
     surface = SurfacePalette(
@@ -143,112 +138,40 @@ private val IconVibrantLight = ThemePalette(
 
 private val IconVibrantDark = ThemePalette(
     accent = AccentPalette(
-        primary = Color(0xFFFFB59B),
-        onPrimary = Color(0xFF5A1A00),
-        primaryContainer = Color(0xFF8A2E0F),
-        onPrimaryContainer = Color(0xFFFFDBCF),
-        secondary = Color(0xFF7FD8D6),
-        onSecondary = Color(0xFF003737),
-        secondaryContainer = Color(0xFF005050),
-        onSecondaryContainer = Color(0xFF9CF1EF),
-        tertiary = Color(0xFFFFB95C),
-        onTertiary = Color(0xFF4A2800),
-        tertiaryContainer = Color(0xFF6B3E00),
-        onTertiaryContainer = Color(0xFFFFDDB0),
+        primary = IconRust,
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFF8A2E12),
+        onPrimaryContainer = Color(0xFFFFDAD0),
+        secondary = Color(0xFFD98E6C),
+        onSecondary = Color(0xFF3A0A00),
+        secondaryContainer = Color(0xFF6B2B14),
+        onSecondaryContainer = Color(0xFFFFDAD0),
+        tertiary = Color(0xFFE3B25C),
+        onTertiary = Color(0xFF3A2500),
+        tertiaryContainer = Color(0xFF5A3D00),
+        onTertiaryContainer = Color(0xFFFFE0A3),
         inversePrimary = IconRust
     ),
     surface = SurfacePalette(
-        background = Color(0xFF0F0A08),
-        surface = Color(0xFF0F0A08),
-        onSurface = Color(0xFFF5E0D8),
-        onSurfaceVariant = Color(0xFFDCC1B6),
-        surfaceVariant = Color(0xFF4A342B),
-        outline = Color(0xFFB49080),
-        outlineVariant = Color(0xFF5E4438),
-        surfaceContainerLowest = Color(0xFF080504),
-        surfaceContainerLow = Color(0xFF1C1210),
-        surfaceContainer = Color(0xFF241714),
-        surfaceContainerHigh = Color(0xFF301F1A),
-        surfaceContainerHighest = Color(0xFF3D2822),
-        inverseSurface = Color(0xFFF5E0D8),
-        inverseOnSurface = Color(0xFF2A1712)
+        background = Color(0xFF050302),
+        surface = Color(0xFF050302),
+        onSurface = Color(0xFFF7E9E3),
+        onSurfaceVariant = Color(0xFFE0C6BC),
+        surfaceVariant = Color(0xFF3E2C26),
+        outline = Color(0xFFB89A8F),
+        outlineVariant = Color(0xFF6B4F46),
+        surfaceContainerLowest = Color(0xFF000000),
+        surfaceContainerLow = Color(0xFF0B0706),
+        surfaceContainer = Color(0xFF130D0B),
+        surfaceContainerHigh = Color(0xFF1C1411),
+        surfaceContainerHighest = Color(0xFF271B17),
+        inverseSurface = Color(0xFFF7E9E3),
+        inverseOnSurface = Color(0xFF2C2624)
     )
 )
 
 // ---------------------------------------------------------------------------
-// 2. Electric Blue – cobalt + cyan
-// ---------------------------------------------------------------------------
-
-private val ElectricBlueLight = ThemePalette(
-    accent = AccentPalette(
-        primary = Color(0xFF1652F0),
-        onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFDDE4FF),
-        onPrimaryContainer = Color(0xFF00174B),
-        secondary = Color(0xFF006A7D),
-        onSecondary = Color(0xFFFFFFFF),
-        secondaryContainer = Color(0xFFA6EEFF),
-        onSecondaryContainer = Color(0xFF002025),
-        tertiary = Color(0xFFB0006D),
-        onTertiary = Color(0xFFFFFFFF),
-        tertiaryContainer = Color(0xFFFFD9E8),
-        onTertiaryContainer = Color(0xFF3F001F),
-        inversePrimary = Color(0xFFB8C6FF)
-    ),
-    surface = SurfacePalette(
-        background = Color(0xFFF7F9FF),
-        surface = Color(0xFFF7F9FF),
-        onSurface = Color(0xFF101827),
-        onSurfaceVariant = Color(0xFF44546B),
-        surfaceVariant = Color(0xFFDCE5F5),
-        outline = Color(0xFF6B7C93),
-        outlineVariant = Color(0xFFB6C4D8),
-        surfaceContainerLowest = Color(0xFFFFFFFF),
-        surfaceContainerLow = Color(0xFFEEF3FF),
-        surfaceContainer = Color(0xFFE3EAFA),
-        surfaceContainerHigh = Color(0xFFD4DEF2),
-        surfaceContainerHighest = Color(0xFFC5D2EA),
-        inverseSurface = Color(0xFF202B3C),
-        inverseOnSurface = Color(0xFFEEF3FF)
-    )
-)
-
-private val ElectricBlueDark = ThemePalette(
-    accent = AccentPalette(
-        primary = Color(0xFFB8C6FF),
-        onPrimary = Color(0xFF00256B),
-        primaryContainer = Color(0xFF0037A0),
-        onPrimaryContainer = Color(0xFFDDE4FF),
-        secondary = Color(0xFF6FD8EE),
-        onSecondary = Color(0xFF00363F),
-        secondaryContainer = Color(0xFF004E5A),
-        onSecondaryContainer = Color(0xFFA6EEFF),
-        tertiary = Color(0xFFFFAFD4),
-        onTertiary = Color(0xFF5E0039),
-        tertiaryContainer = Color(0xFF88005A),
-        onTertiaryContainer = Color(0xFFFFD9E8),
-        inversePrimary = Color(0xFF1652F0)
-    ),
-    surface = SurfacePalette(
-        background = Color(0xFF070B14),
-        surface = Color(0xFF070B14),
-        onSurface = Color(0xFFE3E8F5),
-        onSurfaceVariant = Color(0xFFBBC6DA),
-        surfaceVariant = Color(0xFF2A3648),
-        outline = Color(0xFF8798B0),
-        outlineVariant = Color(0xFF3D4B60),
-        surfaceContainerLowest = Color(0xFF03060C),
-        surfaceContainerLow = Color(0xFF101828),
-        surfaceContainer = Color(0xFF162034),
-        surfaceContainerHigh = Color(0xFF1F2C43),
-        surfaceContainerHighest = Color(0xFF293A55),
-        inverseSurface = Color(0xFFE3E8F5),
-        inverseOnSurface = Color(0xFF1A2436)
-    )
-)
-
-// ---------------------------------------------------------------------------
-// 3. Emerald – vivid green
+// 2. Emerald – vivid green
 // ---------------------------------------------------------------------------
 
 private val EmeraldLight = ThemePalette(
@@ -320,7 +243,7 @@ private val EmeraldDark = ThemePalette(
 )
 
 // ---------------------------------------------------------------------------
-// 4. Crimson Coral – hot coral red + electric violet
+// 3. Crimson Coral – hot coral red + electric violet
 // ---------------------------------------------------------------------------
 
 private val CrimsonLight = ThemePalette(
@@ -392,7 +315,7 @@ private val CrimsonDark = ThemePalette(
 )
 
 // ---------------------------------------------------------------------------
-// 5. Monochrome – maximum contrast black and white
+// 4. Monochrome – maximum contrast black and white
 // ---------------------------------------------------------------------------
 
 private val MonochromeLight = ThemePalette(
@@ -465,7 +388,6 @@ private val MonochromeDark = ThemePalette(
 
 internal fun AppColorTheme.palette(dark: Boolean): ThemePalette = when (this) {
     AppColorTheme.ICON_VIBRANT -> if (dark) IconVibrantDark else IconVibrantLight
-    AppColorTheme.ELECTRIC_BLUE -> if (dark) ElectricBlueDark else ElectricBlueLight
     AppColorTheme.EMERALD -> if (dark) EmeraldDark else EmeraldLight
     AppColorTheme.CRIMSON -> if (dark) CrimsonDark else CrimsonLight
     AppColorTheme.MONOCHROME -> if (dark) MonochromeDark else MonochromeLight

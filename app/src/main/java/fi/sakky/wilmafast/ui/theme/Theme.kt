@@ -1,17 +1,13 @@
 package fi.sakky.wilmafast.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 
 /** Light / dark / follow-system appearance mode, persisted alongside the palette. */
 enum class ThemeMode(val label: String) {
@@ -27,8 +23,7 @@ enum class ThemeMode(val label: String) {
 
 /**
  * Resolves a palette into a Material 3 [ColorScheme] for the requested mode.
- * Exposed so the Settings previews can show exactly what each theme will look
- * like before the user picks it.
+ * Only the selected scheme is built; no wallpaper/dynamic-color lookup runs.
  */
 fun AppColorTheme.colorScheme(darkTheme: Boolean): ColorScheme {
     val palette = palette(darkTheme)
@@ -121,19 +116,10 @@ private fun ThemePalette.toDarkColorScheme(): ColorScheme {
 fun WilmaFastTheme(
     colorTheme: AppColorTheme = AppColorTheme.DEFAULT,
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // The curated palettes are the brand; dynamic color can still be opted into.
-    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val context = LocalContext.current
-    val colorScheme = remember(colorTheme, darkTheme, dynamicColor, context) {
-        when {
-            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            }
-
-            else -> colorTheme.colorScheme(darkTheme)
-        }
+    val colorScheme = remember(colorTheme, darkTheme) {
+        colorTheme.colorScheme(darkTheme)
     }
 
     MaterialTheme(

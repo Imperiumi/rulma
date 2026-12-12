@@ -37,15 +37,24 @@ class ThemePaletteTest {
     }
 
     @Test
-    fun everyThemeHasDistinctLightAndDarkAccents() {
-        AppColorTheme.entries.forEach { theme ->
-            val light = theme.colorScheme(darkTheme = false)
-            val dark = theme.colorScheme(darkTheme = true)
-            assertTrue(
-                "${theme.label}: light and dark primaries should differ",
-                light.primary != dark.primary
+    fun defaultThemeUsesExactIconRustInBothModes() {
+        listOf(false, true).forEach { dark ->
+            val scheme = AppColorTheme.DEFAULT.colorScheme(darkTheme = dark)
+            assertEquals(
+                "Default ${if (dark) "dark" else "light"} primary must be the icon rust",
+                IconRust,
+                scheme.primary
             )
         }
+    }
+
+    @Test
+    fun electricBlueThemeIsGoneAndFallsBackToDefault() {
+        assertTrue(AppColorTheme.entries.none { it.storageKey.contains("blue") })
+        assertEquals(
+            AppColorTheme.DEFAULT,
+            AppColorTheme.fromStorageKey("electric_blue")
+        )
     }
 
     @Test

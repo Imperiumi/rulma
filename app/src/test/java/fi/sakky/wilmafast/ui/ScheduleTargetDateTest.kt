@@ -99,4 +99,21 @@ class ScheduleTargetDateTest {
         assertEquals(listOf("2026-03-06", "2026-03-07"), model.dates)
         assertEquals("2026-03-07", model.targetDate)
     }
+
+    @Test
+    fun olderCachedLessonsDoNotStealInitialSelectionFromTargetDay() {
+        val dates = listOf("2026-11-20", "2026-11-25", "2026-12-12")
+
+        assertEquals("2026-12-12", defaultSelectedDate(dates, "2026-12-12"))
+    }
+
+    @Test
+    fun dayBarScrollsActiveDayToLeadingEdge() {
+        val dates = listOf("2026-11-20", "2026-11-25", "2026-12-12")
+
+        // The regression scrolled to index - 1, leaving 25.11 at the start.
+        assertEquals(2, dayScrollIndex(dates, "2026-12-12"))
+        assertEquals(0, dayScrollIndex(dates, "2026-11-20"))
+        assertEquals(-1, dayScrollIndex(dates, "2026-12-13"))
+    }
 }

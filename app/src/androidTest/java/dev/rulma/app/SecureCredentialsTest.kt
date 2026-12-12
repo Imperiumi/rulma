@@ -1,4 +1,4 @@
-package fi.sakky.wilmafast
+package dev.rulma.app
 
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4

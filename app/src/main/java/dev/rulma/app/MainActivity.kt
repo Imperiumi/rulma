@@ -1,4 +1,4 @@
-package fi.sakky.wilmafast
+package dev.rulma.app
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -25,9 +25,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
-import fi.sakky.wilmafast.ui.*
-import fi.sakky.wilmafast.ui.theme.ThemeMode
-import fi.sakky.wilmafast.ui.theme.WilmaFastTheme
+import dev.rulma.app.ui.*
+import dev.rulma.app.ui.theme.ThemeMode
+import dev.rulma.app.ui.theme.WilmaFastTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,7 +60,9 @@ val DEFAULT_SERVERS = listOf(
 )
 
 private const val PREFS_NAME = "wilma_prefs"
-private const val DEFAULT_BASE_URL = "https://sakky.inschool.fi"
+
+/** No default tenant: users must pick a school or enter their own Wilma URL. */
+private const val DEFAULT_BASE_URL = ""
 
 /**
  * Immutable snapshot of everything persisted in [PREFS_NAME]. The credentials
@@ -136,7 +138,7 @@ data class WilmaMessage(
 
 @Immutable
 data class OverviewData(
-    val baseUrl: String = "https://sakky.inschool.fi",
+    val baseUrl: String = DEFAULT_BASE_URL,
     val lessons: List<Lesson> = emptyList(),
     val exams: List<Exam> = emptyList(),
     val messages: List<WilmaMessage> = emptyList(),
@@ -226,7 +228,7 @@ fun parseOverview(raw: String): OverviewData {
     } else emptyList()
 
     return OverviewData(
-        baseUrl = root.optString("base_url", "https://sakky.inschool.fi"),
+        baseUrl = root.optString("base_url", DEFAULT_BASE_URL),
         lessons = lessons,
         exams = exams,
         messages = messages
@@ -424,6 +426,11 @@ class MainActivity : ComponentActivity() {
             var loadingMessageBody by remember { mutableStateOf(false) }
 
             fun triggerSync(urlVal: String, userVal: String, passVal: String) {
+                if (urlVal.isBlank()) {
+                    status = "Error: set a Wilma URL"
+                    showAccountSheet = true
+                    return
+                }
                 if (userVal.isBlank() || passVal.isBlank()) {
                     showAccountSheet = true
                     return
@@ -897,6 +904,7 @@ class MainActivity : ComponentActivity() {
                 var serverQuery by remember { mutableStateOf("") }
                 var draftUser by remember(username) { mutableStateOf(username) }
                 var draftPass by remember(password) { mutableStateOf(password) }
+                var urlError by remember { mutableStateOf(false) }
 
                 val filteredServers = remember(servers, serverQuery) {
                     val q = serverQuery.trim().lowercase()
@@ -933,7 +941,10 @@ class MainActivity : ComponentActivity() {
                             items(filteredServers) { srv ->
                                 FilterChip(
                                     selected = draftUrl.trimEnd('/') == srv.url,
-                                    onClick = { draftUrl = srv.url },
+                                    onClick = {
+                                        draftUrl = srv.url
+                                        urlError = false
+                                    },
                                     label = { Text(srv.name) }
                                 )
                             }
@@ -941,9 +952,16 @@ class MainActivity : ComponentActivity() {
 
                         OutlinedTextField(
                             value = draftUrl,
-                            onValueChange = { draftUrl = it },
+                            onValueChange = {
+                                draftUrl = it
+                                if (it.isNotBlank()) urlError = false
+                            },
                             label = { Text("Wilma URL (or enter any custom URL)") },
                             singleLine = true,
+                            isError = urlError,
+                            supportingText = if (urlError) {
+                                { Text("Choose a school or enter a Wilma URL") }
+                            } else null,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
@@ -964,12 +982,16 @@ class MainActivity : ComponentActivity() {
 
                         Button(
                             onClick = {
-                                val cleanUrl = draftUrl.trim().ifEmpty { DEFAULT_BASE_URL }
+                                val cleanUrl = draftUrl.trim()
                                 val cleanUser = draftUser.trim()
                                 val cleanPass = draftPass
-                                saveAccount(cleanUrl, cleanUser, cleanPass)
-                                showAccountSheet = false
-                                triggerSync(cleanUrl, cleanUser, cleanPass)
+                                if (cleanUrl.isBlank()) {
+                                    urlError = true
+                                } else {
+                                    saveAccount(cleanUrl, cleanUser, cleanPass)
+                                    showAccountSheet = false
+                                    triggerSync(cleanUrl, cleanUser, cleanPass)
+                                }
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {

@@ -40,8 +40,11 @@ struct Cache {
 
 fn normalize_base_url(raw: &str) -> String {
     let trimmed = raw.trim().trim_end_matches('/');
+    // No implicit tenant. Callers must surface an empty result as a
+    // "Wilma URL not configured" error instead of silently logging in to a
+    // school the user never chose.
     if trimmed.is_empty() {
-        return "https://sakky.inschool.fi".to_string();
+        return String::new();
     }
     if let Some(rest) = trimmed.strip_prefix("https://") {
         return format!("https://{rest}");
@@ -51,7 +54,7 @@ fn normalize_base_url(raw: &str) -> String {
         return format!("https://{rest}");
     }
     if trimmed.contains("://") {
-        return "https://sakky.inschool.fi".to_string();
+        return String::new();
     }
     format!("https://{trimmed}")
 }
@@ -91,9 +94,7 @@ fn to_jstring(env: &mut JNIEnv, value: String) -> jstring {
 }
 
 fn read_arg(env: &mut JNIEnv, value: &JString) -> String {
-    env.get_string(value)
-        .map(Into::into)
-        .unwrap_or_default()
+    env.get_string(value).map(Into::into).unwrap_or_default()
 }
 
 fn cache_path(dir: &str) -> String {
@@ -135,7 +136,10 @@ fn save_cache(dir: &str, c: &Cache) -> Res<()> {
 fn save_overview(dir: &str, c: &Cache) {
     // Keep a pre-formatted copy next to the raw cache so the next cold start
     // can skip parsing the whole schedule and rebuilding the course index.
-    let _ = write_atomic(&overview_cache_path(dir), format_overview_json(c).as_bytes());
+    let _ = write_atomic(
+        &overview_cache_path(dir),
+        format_overview_json(c).as_bytes(),
+    );
 }
 
 /// Write through a temp file so a process death never leaves a truncated cache.
@@ -161,9 +165,7 @@ fn load_overview_json(dir: &str) -> String {
     let raw_modified = fs::metadata(cache_path(dir))
         .and_then(|m| m.modified())
         .ok();
-    let overview_modified = fs::metadata(&overview_file)
-        .and_then(|m| m.modified())
-        .ok();
+    let overview_modified = fs::metadata(&overview_file).and_then(|m| m.modified()).ok();
 
     if let (Some(raw), Some(overview)) = (raw_modified, overview_modified) {
         if overview >= raw {
@@ -328,6 +330,9 @@ async fn login(client: &Client, base: &str, user: &str, pass: &str) -> Res<()> {
 
 async fn refresh(dir: &str, raw_base: &str, user: &str, pass: &str) -> Res<Cache> {
     let base = normalize_base_url(raw_base);
+    if base.is_empty() {
+        return Err("Invalid or missing Wilma URL".into());
+    }
     let old = load_cache(dir);
     let same_host = old.base_url.as_deref() == Some(base.as_str());
     let initial_cookie = if same_host {
@@ -388,6 +393,9 @@ async fn load_message_body(
     }
 
     let base = normalize_base_url(raw_base);
+    if base.is_empty() {
+        return Err("Invalid or missing Wilma URL".into());
+    }
     let (client, jar) = make_client(&base, cache.cookie.as_deref())?;
 
     let mut body_text = try_fetch_single_message(&client, &base, msg_id).await;
@@ -839,7 +847,7 @@ json!({
         .unwrap_or_default();
 
     json!({
-    "base_url": c.base_url.clone().unwrap_or_else(|| "https://sakky.inschool.fi".to_string()),
+    "base_url": c.base_url.clone().unwrap_or_default(),
     "lessons": lessons,
     "exams": exams,
     "messages": messages,
@@ -848,7 +856,7 @@ json!({
 }
 
 #[no_mangle]
-pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_getCachedOverview(
+pub extern "system" fn Java_dev_rulma_app_WilmaBridge_getCachedOverview(
     mut env: JNIEnv,
     _class: JClass,
     cache_dir: JString,
@@ -861,7 +869,7 @@ pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_getCachedOverview(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_refreshOverview(
+pub extern "system" fn Java_dev_rulma_app_WilmaBridge_refreshOverview(
     mut env: JNIEnv,
     _class: JClass,
     cache_dir: JString,
@@ -887,7 +895,7 @@ pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_refreshOverview(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_getMessageBody(
+pub extern "system" fn Java_dev_rulma_app_WilmaBridge_getMessageBody(
     mut env: JNIEnv,
     _class: JClass,
     cache_dir: JString,
@@ -915,7 +923,7 @@ pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_getMessageBody(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_fi_sakky_wilmafast_WilmaBridge_fetchWilmaServers(
+pub extern "system" fn Java_dev_rulma_app_WilmaBridge_fetchWilmaServers(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -1101,9 +1109,12 @@ mod tests {
             normalize_base_url("example.inschool.fi"),
             "https://example.inschool.fi"
         );
-        assert_eq!(
-            normalize_base_url("ftp://example.inschool.fi"),
-            "https://sakky.inschool.fi"
-        );
+        assert_eq!(normalize_base_url("ftp://example.inschool.fi"), "");
+    }
+
+    #[test]
+    fn missing_base_urls_are_rejected_instead_of_defaulting_to_a_school() {
+        assert_eq!(normalize_base_url(""), "");
+        assert_eq!(normalize_base_url("   "), "");
     }
 }

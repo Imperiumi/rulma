@@ -1,4 +1,4 @@
-package fi.sakky.wilmafast.ui.theme
+package dev.rulma.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme

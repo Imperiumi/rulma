@@ -1,4 +1,4 @@
-package fi.sakky.wilmafast
+package dev.rulma.app
 
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec

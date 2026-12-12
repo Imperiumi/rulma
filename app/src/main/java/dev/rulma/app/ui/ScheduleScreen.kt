@@ -1,4 +1,4 @@
-package fi.sakky.wilmafast.ui
+package dev.rulma.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -36,8 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import fi.sakky.wilmafast.Lesson
-import fi.sakky.wilmafast.formatDateChip
+import dev.rulma.app.Lesson
+import dev.rulma.app.formatDateChip
 import java.time.LocalDate
 import java.time.LocalTime
 

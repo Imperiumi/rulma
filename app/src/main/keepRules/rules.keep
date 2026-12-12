@@ -2,7 +2,7 @@
 #
 # The native library resolves these methods by their exact JNI names, so they
 # must survive shrinking and renaming.
--keepclasseswithmembernames,includedescriptorclasses class fi.sakky.wilmafast.WilmaBridge {
+-keepclasseswithmembernames,includedescriptorclasses class dev.rulma.app.WilmaBridge {
     native <methods>;
 }
 

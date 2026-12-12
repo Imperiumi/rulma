@@ -1,12 +1,12 @@
 # Hand-written startup profile. Android 12+ applies this during install
 # dexopt; profileinstaller applies it on older versions.
-HSPLfi/sakky/wilmafast/MainActivity;-><init>()V
-HSPLfi/sakky/wilmafast/MainActivity;->onCreate(Landroid/os/Bundle;)V
-HSPLfi/sakky/wilmafast/MainActivity;->installUiAfterFirstFrame()V
-HSPLfi/sakky/wilmafast/MainActivity;->installUi()V
-HSPLfi/sakky/wilmafast/MainActivity;->loadPreferencesAndCache()V
-HSPLfi/sakky/wilmafast/OverviewCache;->read(Ljava/lang/String;)Ljava/lang/String;
-HSPLfi/sakky/wilmafast/ui/theme/ThemeKt;->WilmaFastTheme(ZLkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)V
-HSPLfi/sakky/wilmafast/ui/RulmaPagerNavKt;->RulmaMainPagerScreen(ILkotlin/jvm/functions/Function1;IILkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
-HSPLfi/sakky/wilmafast/ui/ScheduleScreenKt;->ScheduleScreen(Lfi/sakky/wilmafast/ui/ScheduleUiData;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;ZLandroidx/compose/runtime/Composer;II)V
-HSPLfi/sakky/wilmafast/MainActivity;->RulmaRoot(Landroidx/compose/runtime/Composer;I)V
+HSPLdev/rulma/app/MainActivity;-><init>()V
+HSPLdev/rulma/app/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLdev/rulma/app/MainActivity;->installUiAfterFirstFrame()V
+HSPLdev/rulma/app/MainActivity;->installUi()V
+HSPLdev/rulma/app/MainActivity;->loadPreferencesAndCache()V
+HSPLdev/rulma/app/OverviewCache;->read(Ljava/lang/String;)Ljava/lang/String;
+HSPLdev/rulma/app/ui/theme/ThemeKt;->WilmaFastTheme(ZLkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)V
+HSPLdev/rulma/app/ui/RulmaPagerNavKt;->RulmaMainPagerScreen(ILkotlin/jvm/functions/Function1;IILkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+HSPLdev/rulma/app/ui/ScheduleScreenKt;->ScheduleScreen(Ldev/rulma/app/ui/ScheduleUiData;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;ZLandroidx/compose/runtime/Composer;II)V
+HSPLdev/rulma/app/MainActivity;->RulmaRoot(Landroidx/compose/runtime/Composer;I)V

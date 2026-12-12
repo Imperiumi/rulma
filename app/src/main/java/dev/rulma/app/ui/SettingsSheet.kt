@@ -1,4 +1,4 @@
-package fi.sakky.wilmafast.ui
+package dev.rulma.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,7 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import fi.sakky.wilmafast.ui.theme.ThemeMode
+import dev.rulma.app.ui.theme.ThemeMode
 
 /**
  * Essential settings only: appearance and a manual sync. Colour palettes were

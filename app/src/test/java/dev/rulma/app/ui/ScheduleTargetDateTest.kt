@@ -1,6 +1,6 @@
-package fi.sakky.wilmafast.ui
+package dev.rulma.app.ui
 
-import fi.sakky.wilmafast.Lesson
+import dev.rulma.app.Lesson
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate

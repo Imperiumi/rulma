@@ -1,4 +1,4 @@
-package fi.sakky.wilmafast
+package dev.rulma.app
 
 import org.junit.Test
 

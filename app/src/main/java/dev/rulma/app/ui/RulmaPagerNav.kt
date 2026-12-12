@@ -1,4 +1,4 @@
-package fi.sakky.wilmafast.ui
+package dev.rulma.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

@@ -1,4 +1,4 @@
-package fi.sakky.wilmafast.ui
+package dev.rulma.app.ui
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate

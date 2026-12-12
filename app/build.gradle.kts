@@ -4,17 +4,17 @@ plugins {
 }
 
 android {
-    namespace = "fi.sakky.wilmafast"
+    namespace = "dev.rulma.app"
     compileSdk {
         version = release(36)
     }
 
     defaultConfig {
-        applicationId = "fi.sakky.wilmafast"
+        applicationId = "dev.rulma.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.4.0"
+        versionCode = 9
+        versionName = "0.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -28,7 +28,7 @@ android {
         release {
             optimization {
                 enable = true
-                packageScope = setOf("fi.sakky.**", "androidx.**", "kotlin.**", "kotlinx.**")
+                packageScope = setOf("dev.rulma.**", "androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
         // Side-by-side perf build: same R8 settings as release, but a separate
@@ -41,7 +41,7 @@ android {
             matchingFallbacks += listOf("release")
             optimization {
                 enable = true
-                packageScope = setOf("fi.sakky.**", "androidx.**", "kotlin.**", "kotlinx.**")
+                packageScope = setOf("dev.rulma.**", "androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }

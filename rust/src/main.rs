@@ -10,8 +10,19 @@ use serde_json::Value;
 
 type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-const BASE: &str = "https://sakky.inschool.fi";
 const CACHE: &str = "wilma_cache.json";
+
+/// The CLI has no baked-in tenant. Like the Android app, it requires the user
+/// to supply a school URL instead of falling back to one silently.
+fn base_url() -> Res<String> {
+    let value = env::var("WILMA_URL")
+        .map_err(|_| "WILMA_URL is required (e.g. https://example.inschool.fi)")?;
+    let trimmed = value.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err("WILMA_URL is empty".into());
+    }
+    Ok(trimmed.to_string())
+}
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Cache {
@@ -32,9 +43,9 @@ fn save_cache(c: &Cache) -> Res<()> {
     Ok(())
 }
 
-fn make_client(cookie: Option<&str>) -> Res<(Client, Arc<Jar>)> {
+fn make_client(base: &str, cookie: Option<&str>) -> Res<(Client, Arc<Jar>)> {
     let jar = Arc::new(Jar::default());
-    let url: Url = BASE.parse()?;
+    let url: Url = base.parse()?;
     if let Some(c) = cookie {
         for part in c.split("; ") {
             jar.add_cookie_str(&format!("{part}; Path=/"), &url);
@@ -45,8 +56,8 @@ fn make_client(cookie: Option<&str>) -> Res<(Client, Arc<Jar>)> {
 }
 
 /// Returns None if we're not logged in (Wilma serves an HTML login page).
-async fn fetch_schedule(client: &Client) -> Res<Option<Value>> {
-    let resp = client.get(format!("{BASE}/overview")).send().await?;
+async fn fetch_schedule(base: &str, client: &Client) -> Res<Option<Value>> {
+    let resp = client.get(format!("{base}/overview")).send().await?;
     if !resp.status().is_success() {
         return Ok(None);
     }
@@ -57,18 +68,20 @@ async fn fetch_schedule(client: &Client) -> Res<Option<Value>> {
     }
 }
 
-async fn login(client: &Client, user: &str, pass: &str) -> Res<()> {
+async fn login(base: &str, client: &Client, user: &str, pass: &str) -> Res<()> {
     // index_json hands out the session id the login form needs
     let idx: Value = client
-        .get(format!("{BASE}/index_json"))
+        .get(format!("{base}/index_json"))
         .send()
         .await?
         .json()
         .await?;
-    let sid = idx["SessionID"].as_str().ok_or("no SessionID in index_json")?;
+    let sid = idx["SessionID"]
+        .as_str()
+        .ok_or("no SessionID in index_json")?;
 
     client
-        .post(format!("{BASE}/login"))
+        .post(format!("{base}/login"))
         .form(&[
             ("Login", user),
             ("Password", pass),
@@ -81,11 +94,12 @@ async fn login(client: &Client, user: &str, pass: &str) -> Res<()> {
 }
 
 async fn refresh(old: Cache) -> Res<Cache> {
-    let (client, jar) = make_client(old.cookie.as_deref())?;
+    let base = base_url()?;
+    let (client, jar) = make_client(&base, old.cookie.as_deref())?;
 
     // Try the saved session first
     let mut sched = if old.cookie.is_some() {
-        fetch_schedule(&client).await?
+        fetch_schedule(&base, &client).await?
     } else {
         None
     };
@@ -94,12 +108,12 @@ async fn refresh(old: Cache) -> Res<Cache> {
     if sched.is_none() {
         let user = env::var("WILMA_USER")?;
         let pass = env::var("WILMA_PASS")?;
-        login(&client, &user, &pass).await?;
-        sched = fetch_schedule(&client).await?;
+        login(&base, &client, &user, &pass).await?;
+        sched = fetch_schedule(&base, &client).await?;
     }
     let schedule = sched.ok_or("login failed or /overview returned no Schedule")?;
 
-    let url: Url = BASE.parse()?;
+    let url: Url = base.parse()?;
     let cookie = jar
         .cookies(&url)
         .and_then(|h| h.to_str().ok().map(String::from));

@@ -4,6 +4,8 @@ A Wilma client built for android with a Rust backend.
 
 ## Installation
 
+Before downloading: This app currently only works on 64-bit ARM-devices and requires android 8+. Support might be added in the  future.
+
 Download the latest `.apk` file from the [Releases page](https://github.com/Imperiumi/rulma/releases/latest) and install it on your device.
 
 ## Why did you make this?

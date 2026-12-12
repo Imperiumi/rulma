@@ -5,6 +5,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import fi.sakky.wilmafast.ui.*
+import fi.sakky.wilmafast.ui.theme.AppColorTheme
+import fi.sakky.wilmafast.ui.theme.ThemeMode
 import fi.sakky.wilmafast.ui.theme.WilmaFastTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -15,6 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,8 +35,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 data class WilmaServer(val name: String, val url: String)
 
@@ -243,8 +247,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var themeMode by remember {
-                val saved = prefs.getString("theme_mode", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
-                mutableStateOf(runCatching { ThemeMode.valueOf(saved) }.getOrDefault(ThemeMode.SYSTEM))
+                mutableStateOf(
+                    ThemeMode.fromStorageKey(prefs.getString("theme_mode", null))
+                )
+            }
+            var colorTheme by remember {
+                mutableStateOf(
+                    AppColorTheme.fromStorageKey(prefs.getString("color_theme", null))
+                )
             }
             val darkTheme = when (themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -252,7 +262,7 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
 
-            WilmaFastTheme(darkTheme = darkTheme) {
+            WilmaFastTheme(colorTheme = colorTheme, darkTheme = darkTheme) {
                 val scope = rememberCoroutineScope()
 
                 var baseUrl by remember {
@@ -265,6 +275,7 @@ class MainActivity : ComponentActivity() {
                 var showAccountSheet by remember {
                     mutableStateOf(username.isBlank() || password.isBlank())
                 }
+                var showSettingsSheet by remember { mutableStateOf(false) }
 
                 var data by remember { mutableStateOf(OverviewMemory.last ?: OverviewData()) }
                 var status by remember {
@@ -358,54 +369,68 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     topBar = {
-                        TopAppBar(
-                            title = {
-                                Column {
-                                    Text(
-                                        when (selectedTab) {
-                                            0 -> "Schedule"
-                                            1 -> "Messages"
-                                            else -> "Exams"
-                                        },
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        status,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            },
-                            actions = {
-                                TextButton(onClick = {
-                                    themeMode = when (themeMode) {
-                                        ThemeMode.SYSTEM -> ThemeMode.LIGHT
-                                        ThemeMode.LIGHT -> ThemeMode.DARK
-                                        ThemeMode.DARK -> ThemeMode.SYSTEM
+                        Column {
+                            TopAppBar(
+                                title = {
+                                    Column {
+                                        Text(
+                                            when (selectedTab) {
+                                                0 -> "Schedule"
+                                                1 -> "Messages"
+                                                else -> "Exams"
+                                            },
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            status,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                    prefs.edit().putString("theme_mode", themeMode.name).apply()
-                                }) {
-                                    Text(
-                                        when (themeMode) {
-                                            ThemeMode.SYSTEM -> "Auto"
-                                            ThemeMode.LIGHT -> "Light"
-                                            ThemeMode.DARK -> "Dark"
-                                        },
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                }
-                                TextButton(
-                                    onClick = { triggerSync(baseUrl, username, password) },
-                                    enabled = !refreshing
-                                ) {
-                                    Text(if (refreshing) "..." else "Sync")
-                                }
-                                TextButton(onClick = { showAccountSheet = true }) {
-                                    Text("Account")
-                                }
-                            }
-                        )
+                                },
+                                actions = {
+                                    Box(
+                                        modifier = Modifier.size(48.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (refreshing) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            IconButton(
+                                                onClick = { triggerSync(baseUrl, username, password) }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Sync,
+                                                    contentDescription = "Auto-Sync now"
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(onClick = { showAccountSheet = true }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AccountCircle,
+                                            contentDescription = "Account"
+                                        )
+                                    }
+                                    IconButton(onClick = { showSettingsSheet = true }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = "Settings"
+                                        )
+                                    }
+                                },
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                )
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                        }
                     },
                 ) { pad ->
                     RulmaMainPagerScreen(
@@ -699,6 +724,23 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(24.dp))
                         }
                     }
+                }
+
+                if (showSettingsSheet) {
+                    SettingsSheet(
+                        colorTheme = colorTheme,
+                        onColorThemeChange = { theme ->
+                            colorTheme = theme
+                            prefs.edit().putString("color_theme", theme.storageKey).apply()
+                        },
+                        themeMode = themeMode,
+                        onThemeModeChange = { mode ->
+                            themeMode = mode
+                            prefs.edit().putString("theme_mode", mode.name).apply()
+                        },
+                        darkTheme = darkTheme,
+                        onDismissRequest = { showSettingsSheet = false }
+                    )
                 }
 
                 if (showAccountSheet) {

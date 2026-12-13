@@ -1,6 +1,9 @@
 package dev.rulma.app
 
+import org.json.JSONObject
 import java.io.File
+
+private const val MAX_MEALS_PER_DAY = 12
 
 /**
  * Reads the pre-formatted overview written by the Rust backend without loading
@@ -30,5 +33,29 @@ object OverviewCache {
         return runCatching { overview.readText() }
             .getOrNull()
             ?.takeIf { it.trimStart().startsWith("{") }
+    }
+
+    /**
+     * Reads the optional date-keyed lunch map written by the Rust formatter.
+     * The field is absent in old caches, so this returns an empty map instead
+     * of failing. Called from the same background read after the first frame.
+     */
+    fun parseMeals(root: JSONObject): Map<String, List<String>> {
+        val meals = root.optJSONObject("meals") ?: return emptyMap()
+        val parsed = LinkedHashMap<String, List<String>>()
+        val dates = meals.keys()
+        while (dates.hasNext()) {
+            val date = dates.next()
+            val items = meals.optJSONArray(date) ?: continue
+            val values = ArrayList<String>(items.length())
+            for (index in 0 until items.length()) {
+                val text = items.optString(index).trim()
+                if (text.isNotEmpty()) values.add(text)
+            }
+            if (values.isNotEmpty()) {
+                parsed[date] = values.take(MAX_MEALS_PER_DAY)
+            }
+        }
+        return parsed
     }
 }

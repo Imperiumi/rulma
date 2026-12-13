@@ -75,6 +75,7 @@ data class SavedPreferences(
     val baseUrl: String = DEFAULT_BASE_URL,
     val username: String = "",
     val password: String = "",
+    val menuUrl: String = "",
     val loaded: Boolean = false
 )
 
@@ -142,6 +143,7 @@ data class OverviewData(
     val lessons: List<Lesson> = emptyList(),
     val exams: List<Exam> = emptyList(),
     val messages: List<WilmaMessage> = emptyList(),
+    val meals: Map<String, List<String>> = emptyMap(),
     val error: String? = null
 )
 
@@ -231,7 +233,8 @@ fun parseOverview(raw: String): OverviewData {
         baseUrl = root.optString("base_url", DEFAULT_BASE_URL),
         lessons = lessons,
         exams = exams,
-        messages = messages
+        messages = messages,
+        meals = OverviewCache.parseMeals(root)
     )
 }
 
@@ -318,7 +321,8 @@ class MainActivity : ComponentActivity() {
             val overview = withContext(Dispatchers.IO) { readCachedOverview() }
             if (overview.lessons.isNotEmpty() ||
                 overview.messages.isNotEmpty() ||
-                overview.exams.isNotEmpty()
+                overview.exams.isNotEmpty() ||
+                overview.meals.isNotEmpty()
             ) {
                 OverviewMemory.last = overview
             }
@@ -336,6 +340,9 @@ class MainActivity : ComponentActivity() {
             baseUrl = prefs.getString("base_url", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL,
             username = credentials.username,
             password = credentials.password,
+            menuUrl = normalizeMenuUrl(
+                prefs.getString("menu_url", "").orEmpty()
+            ).orEmpty(),
             loaded = true
         )
     }
@@ -356,6 +363,15 @@ class MainActivity : ComponentActivity() {
         } ?: return OverviewData()
 
         return runCatching { parseOverview(formatted) }.getOrDefault(OverviewData())
+    }
+
+    private fun setMenuUrl(url: String) {
+        savedPreferences.value = savedPreferences.value.copy(menuUrl = url)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val prefs = preferences
+                ?: getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { preferences = it }
+            prefs.edit().putString("menu_url", url).apply()
+        }
     }
 
     private fun setThemeMode(mode: ThemeMode) {
@@ -425,7 +441,12 @@ class MainActivity : ComponentActivity() {
             var openedLesson by remember { mutableStateOf<Lesson?>(null) }
             var loadingMessageBody by remember { mutableStateOf(false) }
 
-            fun triggerSync(urlVal: String, userVal: String, passVal: String) {
+            fun triggerSync(
+                urlVal: String,
+                userVal: String,
+                passVal: String,
+                menuVal: String = saved.menuUrl
+            ) {
                 if (urlVal.isBlank()) {
                     status = "Error: set a Wilma URL"
                     showAccountSheet = true
@@ -441,8 +462,9 @@ class MainActivity : ComponentActivity() {
                     val result = withContext(Dispatchers.IO) {
                         runCatching {
                             WilmaBridge.ensureLoaded()
-                            WilmaBridge.refreshOverview(cacheDir, urlVal, userVal, passVal)
-                                ?: throw IllegalStateException("native bridge returned no data")
+                            WilmaBridge.refreshOverview(
+                                cacheDir, urlVal, userVal, passVal, menuVal
+                            ) ?: throw IllegalStateException("native bridge returned no data")
                         }
                     }
                     result.fold(
@@ -503,7 +525,8 @@ class MainActivity : ComponentActivity() {
                 val cached = cachedOverview.value ?: return@LaunchedEffect
                 if (cached.lessons.isNotEmpty() ||
                     cached.messages.isNotEmpty() ||
-                    cached.exams.isNotEmpty()
+                    cached.exams.isNotEmpty() ||
+                    cached.meals.isNotEmpty()
                 ) {
                     data = cached
                     OverviewMemory.last = cached
@@ -520,7 +543,9 @@ class MainActivity : ComponentActivity() {
                 if (saved.username.isBlank() || saved.password.isBlank()) {
                     showAccountSheet = true
                 } else {
-                    triggerSync(saved.baseUrl, saved.username, saved.password)
+                    triggerSync(
+                        saved.baseUrl, saved.username, saved.password, saved.menuUrl
+                    )
                 }
             }
 
@@ -572,7 +597,11 @@ class MainActivity : ComponentActivity() {
                                     )
                                 } else {
                                     TextButton(
-                                        onClick = { triggerSync(baseUrl, username, password) }
+                                        onClick = {
+                                            triggerSync(
+                                                baseUrl, username, password, saved.menuUrl
+                                            )
+                                        }
                                     ) {
                                         Text("Sync")
                                     }
@@ -603,8 +632,11 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .padding(pad),
                     scheduleContent = {
-                        val schedule = remember(data.lessons) {
-                            ScheduleUiData(data.lessons)
+                        val schedule = remember(data.lessons, data.meals, saved.menuUrl) {
+                            ScheduleUiData(
+                                lessons = data.lessons,
+                                meals = if (saved.menuUrl.isBlank()) emptyMap() else data.meals
+                            )
                         }
                         ScheduleScreen(
                             data = schedule,
@@ -891,9 +923,28 @@ class MainActivity : ComponentActivity() {
                 SettingsSheet(
                     themeMode = saved.themeMode,
                     onThemeModeChange = { mode -> setThemeMode(mode) },
+                    menuUrl = saved.menuUrl,
+                    onSaveMenuUrl = { url ->
+                        setMenuUrl(url)
+                        if (baseUrl.isNotBlank() &&
+                            username.isNotBlank() &&
+                            password.isNotBlank()
+                        ) {
+                            triggerSync(baseUrl, username, password, url)
+                        }
+                    },
+                    onClearMenuUrl = {
+                        setMenuUrl("")
+                        if (baseUrl.isNotBlank() &&
+                            username.isNotBlank() &&
+                            password.isNotBlank()
+                        ) {
+                            triggerSync(baseUrl, username, password, "")
+                        }
+                    },
                     onSyncNow = {
                         showSettingsSheet = false
-                        triggerSync(baseUrl, username, password)
+                        triggerSync(baseUrl, username, password, saved.menuUrl)
                     },
                     onDismissRequest = { showSettingsSheet = false }
                 )

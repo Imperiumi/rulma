@@ -20,7 +20,13 @@ object WilmaBridge {
     }
 
     external fun getCachedOverview(cacheDir: String): String?
-    external fun refreshOverview(cacheDir: String, baseUrl: String, user: String, pass: String): String?
+    external fun refreshOverview(
+        cacheDir: String,
+        baseUrl: String,
+        user: String,
+        pass: String,
+        menuUrl: String
+    ): String?
     external fun getMessageBody(cacheDir: String, baseUrl: String, user: String, pass: String, msgId: String): String?
     external fun fetchWilmaServers(): String?
 }

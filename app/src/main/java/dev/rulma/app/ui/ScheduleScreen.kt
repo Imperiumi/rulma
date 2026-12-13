@@ -41,9 +41,12 @@ import dev.rulma.app.formatDateChip
 import java.time.LocalDate
 import java.time.LocalTime
 
-/** Stable wrapper so the schedule page can skip recomposition when only messages change. */
+/** Stable wrapper so the schedule page can skip recomposition when unrelated data changes. */
 @Immutable
-data class ScheduleUiData(val lessons: List<Lesson> = emptyList())
+data class ScheduleUiData(
+    val lessons: List<Lesson> = emptyList(),
+    val meals: Map<String, List<String>> = emptyMap()
+)
 
 @Immutable
 data class ScheduleModel(
@@ -60,7 +63,7 @@ fun ScheduleScreen(
     modifier: Modifier = Modifier,
     loading: Boolean = false
 ) {
-    val model = remember(data) {
+    val model = remember(data.lessons) {
         buildScheduleModel(data.lessons, LocalDate.now(), LocalTime.now())
     }
 
@@ -71,6 +74,7 @@ fun ScheduleScreen(
         ?: defaultSelectedDate(model.dates, model.targetDate)
         ?: model.targetDate
     val dayLessons = model.lessonsByDate[selectedDate].orEmpty()
+    val dayMeals = data.meals[selectedDate].orEmpty()
 
     Column(modifier = modifier.fillMaxSize()) {
         if (model.dates.isNotEmpty()) {
@@ -100,17 +104,30 @@ fun ScheduleScreen(
             }
 
             dayLessons.isEmpty() -> {
-                EmptyDay(
-                    label = model.labels[selectedDate] ?: formatDateChip(selectedDate),
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                )
+                ) {
+                    if (dayMeals.isNotEmpty()) {
+                        LunchCard(
+                            meals = dayMeals,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    EmptyDay(
+                        label = model.labels[selectedDate] ?: formatDateChip(selectedDate),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                }
             }
 
             else -> {
                 LessonList(
                     lessons = dayLessons,
+                    meals = dayMeals,
                     onLessonClick = onLessonClick,
                     modifier = Modifier
                         .weight(1f)
@@ -214,6 +231,7 @@ private fun DayChip(
 @Composable
 private fun LessonList(
     lessons: List<Lesson>,
+    meals: List<String>,
     onLessonClick: (Lesson) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -225,9 +243,49 @@ private fun LessonList(
             modifier = scrollModifier,
             contentPadding = PaddingValues(bottom = 12.dp)
         ) {
+            if (meals.isNotEmpty()) {
+                item(key = "lunch") {
+                    LunchCard(
+                        meals = meals,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
             items(lessons) { lesson ->
                 LessonRow(lesson = lesson, onClick = { onLessonClick(lesson) })
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LunchCard(
+    meals: List<String>,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                "Lounas",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            meals.forEach { meal ->
+                Text(
+                    text = "• $meal",
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

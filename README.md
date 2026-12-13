@@ -18,7 +18,7 @@ Yes, parts of the code were generated and fixed with deepseek. I have not yet lo
 
 ## Features
 
-As of right now you can check your schedule, homework and lesson notes (currently only from the latest lesson) messages, and exams in Rulma. On the phone that i compared Rulma and Wilma on, Wilma took around 9 seconds to show the mainpage, while Rulma took about **0.2** seconds. That is **~45X** faster than the normal Wilma. The login page currently has 19 schools/districts as quick picks, but if yours isnt on there you can just change the URL in the text field, for example change 'https://tampere.inschool.fi' to 'https://helsinki.inschool.fi'. 
+As of right now you can check your schedule, homework and lesson notes (currently only from the latest lesson) messages, and exams in Rulma. You can also add an optional school lunch menu URL in Settings (JAMIX JSON, RSS/Atom or a plain HTML menu page); the matching day's meals appear on the schedule as a small "Lounas" card during the next sync. Only HTTPS menu links are used. On the phone that i compared Rulma and Wilma on, Wilma took around 9 seconds to show the mainpage, while Rulma took about **0.2** seconds. That is **~45X** faster than the normal Wilma. The login page currently has 19 schools/districts as quick picks, but if yours isnt on there you can just change the URL in the text field, for example change 'https://tampere.inschool.fi' to 'https://helsinki.inschool.fi'.
 
 ## Roadmap
 
@@ -28,7 +28,7 @@ Planned features that ARE going to be in the app: 1. Offline mode: App currently
 
 So, you put all your credentials in the app, then kotlin passes those to WilmaBridge, which calls native Rust functions via JNI. The credentials are encrypted with an Android Keystore AES-GCM key and stored in the app's private SharedPreferences (`wilma_prefs`); they are passed to the Rust backend, which manages session cookies in memory via a reqwest cookie jar. After you're logged in Rust requests all the data needed, and returns the result back to Kotlin trough JNI.
 
-Cold start paints a static launch frame first, then reads the pre-formatted schedule cache in Kotlin on a background thread. The Rust library is only loaded when a sync (or an old cache migration) actually needs it. Backups and cleartext traffic are disabled.
+Cold start paints a static launch frame first, then reads the pre-formatted schedule cache in Kotlin on a background thread. The Rust library is only loaded when a sync (or an old cache migration) actually needs it. Lunch menus are fetched during that same sync and cached as a small date-keyed map, so a missing or broken menu feed never blocks the schedule. Backups and cleartext traffic are disabled.
 
 ## Building
 

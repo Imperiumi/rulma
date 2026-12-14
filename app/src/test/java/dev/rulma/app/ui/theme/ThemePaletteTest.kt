@@ -21,9 +21,9 @@ class ThemePaletteTest {
     }
 
     @Test
-    fun bothSchemesUseExactIconRust() {
+    fun schemesUseRustAccentShades() {
         assertEquals(IconRust, RulmaLightScheme.primary)
-        assertEquals(IconRust, RulmaDarkScheme.primary)
+        assertEquals(DarkRustAccent, RulmaDarkScheme.primary)
     }
 
     @Test

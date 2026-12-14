@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -567,90 +569,101 @@ class MainActivity : ComponentActivity() {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 topBar = {
-                    Column {
-                        TopAppBar(
-                            title = {
-                                Column {
-                                    Text(
-                                        when (selectedTab) {
-                                            0 -> "Schedule"
-                                            1 -> "Messages"
-                                            else -> "Exams"
-                                        },
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        status,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            },
-                            actions = {
-                                if (refreshing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier
-                                            .padding(horizontal = 12.dp)
-                                            .size(20.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    TextButton(
-                                        onClick = {
-                                            triggerSync(
-                                                baseUrl, username, password, saved.menuUrl
-                                            )
-                                        }
-                                    ) {
-                                        Text("Sync")
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Text(
+                                    RulmaTab.entries[
+                                        selectedTab.coerceIn(0, RulmaTab.entries.lastIndex)
+                                    ].title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    status,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        actions = {
+                            if (refreshing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .padding(horizontal = 16.dp)
+                                        .size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                IconButton(
+                                    onClick = {
+                                        triggerSync(
+                                            baseUrl, username, password, saved.menuUrl
+                                        )
                                     }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = "Sync"
+                                    )
                                 }
-                                TextButton(onClick = { showAccountSheet = true }) {
-                                    Text("Account")
-                                }
-                                TextButton(onClick = { showSettingsSheet = true }) {
-                                    Text("Settings")
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface
                         )
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
-                    }
+                    )
                 },
+                bottomBar = {
+                    RulmaBottomBar(
+                        selectedTab = selectedTab,
+                        unreadMessages = data.messages.count { it.unread },
+                        onSelectTab = { selectedTab = it }
+                    )
+                }
             ) { pad ->
                 RulmaMainPagerScreen(
                     selectedTab = selectedTab,
                     onSelectedTabChange = { selectedTab = it },
-                    messagesCount = data.messages.size,
-                    examsCount = data.exams.size,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(pad),
-                    scheduleContent = {
-                        val schedule = remember(data.lessons, data.meals, saved.menuUrl) {
-                            ScheduleUiData(
-                                lessons = data.lessons,
-                                meals = if (saved.menuUrl.isBlank()) emptyMap() else data.meals
-                            )
-                        }
-                        ScheduleScreen(
-                            data = schedule,
+                        .padding(pad)
+                ) { tab ->
+                    when (tab) {
+                        RulmaTab.Today -> TodayScreen(
+                            lessons = data.lessons,
+                            meals = if (saved.menuUrl.isBlank()) emptyMap() else data.meals,
+                            messages = data.messages,
+                            exams = data.exams,
                             loading = !cacheLoaded,
                             onLessonClick = { openedLesson = it },
+                            onMessageClick = { openMessage(it) },
+                            onSeeMessages = { selectedTab = 2 },
+                            onSeeExams = { selectedTab = 3 },
                             modifier = Modifier.fillMaxSize()
                         )
-                    },
-                    messagesContent = {
-                        Column(modifier = Modifier.fillMaxSize()) {
+
+                        RulmaTab.Schedule -> {
+                            val schedule = remember(data.lessons, data.meals, saved.menuUrl) {
+                                ScheduleUiData(
+                                    lessons = data.lessons,
+                                    meals = if (saved.menuUrl.isBlank()) emptyMap() else data.meals
+                                )
+                            }
+                            ScheduleScreen(
+                                data = schedule,
+                                loading = !cacheLoaded,
+                                onLessonClick = { openedLesson = it },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        RulmaTab.Messages -> {
                             if (data.messages.isEmpty()) {
-                                Box(Modifier.fillMaxSize().padding(24.dp)) {
+                                Box(Modifier.fillMaxSize().padding(20.dp)) {
                                     Text(
-                                        "No messages found.",
+                                        "No messages.",
+                                        style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -668,8 +681,8 @@ class MainActivity : ComponentActivity() {
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .clickable { openMessage(msg) }
-                                                    .defaultMinSize(minHeight = 56.dp)
-                                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                                    .defaultMinSize(minHeight = 64.dp)
+                                                    .padding(horizontal = 16.dp, vertical = 10.dp)
                                             ) {
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
@@ -677,8 +690,8 @@ class MainActivity : ComponentActivity() {
                                                 ) {
                                                     Text(
                                                         if (msg.unread) "• ${msg.subject}" else msg.subject,
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        fontWeight = if (msg.unread) FontWeight.Bold else FontWeight.SemiBold,
+                                                        style = MaterialTheme.typography.bodyLarge,
+                                                        fontWeight = if (msg.unread) FontWeight.SemiBold else FontWeight.Medium,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                         color = if (msg.unread) {
@@ -691,7 +704,7 @@ class MainActivity : ComponentActivity() {
                                                     if (msg.date.isNotEmpty()) {
                                                         Text(
                                                             msg.date,
-                                                            style = MaterialTheme.typography.labelSmall,
+                                                            style = MaterialTheme.typography.bodySmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
                                                     }
@@ -701,7 +714,7 @@ class MainActivity : ComponentActivity() {
                                                     Text(
                                                         msg.sender,
                                                         style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.primary
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
                                                 if (msg.body.isNotEmpty()) {
@@ -721,75 +734,15 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                    },
-                    examsContent = {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            if (data.exams.isEmpty()) {
-                                Box(Modifier.fillMaxSize().padding(24.dp)) {
-                                    Text(
-                                        "No exams cached yet.",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            } else {
-                                RubberBandOverscrollContainer(
-                                    modifier = Modifier.fillMaxSize(),
-                                    resetKey = data.exams
-                                ) { scrollModifier ->
-                                    LazyColumn(
-                                        modifier = scrollModifier,
-                                        contentPadding = PaddingValues(bottom = 8.dp)
-                                    ) {
-                                        items(data.exams) { ex ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .defaultMinSize(minHeight = 56.dp)
-                                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                                    Text(
-                                                        ex.course,
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                        fontWeight = FontWeight.Medium
-                                                    )
-                                                    val info = listOf(ex.name, ex.date, ex.teacher)
-                                                        .filter { it.isNotEmpty() }
-                                                        .joinToString(" · ")
-                                                    if (info.isNotEmpty()) {
-                                                        Text(
-                                                            info,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-                                                }
-                                                Column(horizontalAlignment = Alignment.End) {
-                                                    Text(
-                                                        ex.grade,
-                                                        style = MaterialTheme.typography.titleLarge,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
-                                                    if (ex.verbal.isNotEmpty()) {
-                                                        Text(
-                                                            ex.verbal,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
+
+                        RulmaTab.More -> MoreScreen(
+                            exams = data.exams,
+                            onAccountClick = { showAccountSheet = true },
+                            onSettingsClick = { showSettingsSheet = true },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
-                )
+                }
             }
 
             openedMessage?.let { msg ->

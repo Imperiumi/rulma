@@ -18,7 +18,8 @@ Yes, parts of the code were generated and fixed with deepseek. I have not yet lo
 
 ## Features
 
-As of right now you can check your schedule, homework and lesson notes (currently only from the latest lesson) messages, and exams in Rulma. You can also add an optional school lunch menu url in settings; the matching day's meals appear on the schedule. Only HTTPS menu links are used. On the phone that i compared Rulma and Wilma on, Wilma took around 9 seconds to show the mainpage, while Rulma took about **0.2** seconds. That is **~45X** faster than the normal Wilma. The login page currently has 19 schools/districts as quick picks, but if yours isnt on there you can just change the URL in the text field, for example change 'https://tampere.inschool.fi' to 'https://helsinki.inschool.fi'.
+As of 0.7 the app opens on a Today dashboard: the current school day as a readable timeline, plus previews of messages, homework and upcoming exams. The Schedule, Messages and More tabs hold the full lists; More also contains exams, account and settings. Homework and lesson notes are available from each lesson. You can also add an optional school lunch menu URL in Settings (JAMIX JSON, RSS/Atom or a plain HTML menu page); the matching day's meals appear on the schedule as a small "Lounas" card during the next sync. Only HTTPS menu links are used. On the phone that i compared Rulma and Wilma on, Wilma took around 9 seconds to show the mainpage, while Rulma took about **0.2** seconds. That is **~45X** faster than the normal Wilma. The login page currently has 19 schools/districts as quick picks, but if yours isnt on there you can just change the URL in the text field, for example change 'https://tampere.inschool.fi' to 'https://helsinki.inschool.fi'.
+(Add Today dashboard and rust-toned Material 3 UI)
 
 ## Roadmap
 

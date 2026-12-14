@@ -1,50 +1,45 @@
 package dev.rulma.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
-enum class RulmaTab(val baseLabel: String) {
-    Schedule("Schedule"),
-    Messages("Messages"),
-    Exams("Exams")
+enum class RulmaTab(val title: String, val icon: ImageVector) {
+    Today("Today", Icons.Filled.Home),
+    Schedule("Schedule", Icons.Filled.DateRange),
+    Messages("Messages", Icons.Filled.Email),
+    More("More", Icons.Filled.MoreVert)
 }
 
 @Composable
 fun RulmaMainPagerScreen(
     selectedTab: Int,
     onSelectedTabChange: (Int) -> Unit,
-    messagesCount: Int,
-    examsCount: Int,
-    scheduleContent: @Composable () -> Unit,
-    messagesContent: @Composable () -> Unit,
-    examsContent: @Composable () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    content: @Composable (RulmaTab) -> Unit
 ) {
     val tabs = RulmaTab.entries
     val pagerState = rememberPagerState(
@@ -78,96 +73,48 @@ fun RulmaMainPagerScreen(
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
-            // Compose only the visible tab on the first frame. The neighbouring
-            // tabs are built when the user actually swipes towards them.
             beyondViewportPageCount = 0,
             key = { tabs[it] }
         ) { page ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = 88.dp)
-            ) {
-                when (tabs[page]) {
-                    RulmaTab.Schedule -> scheduleContent()
-                    RulmaTab.Messages -> messagesContent()
-                    RulmaTab.Exams -> examsContent()
-                }
-            }
+            content(tabs[page])
         }
-
-        RulmaBottomBar(
-            tabs = tabs,
-            pagerState = pagerState,
-            messagesCount = messagesCount,
-            examsCount = examsCount,
-            onSelectTab = onSelectedTabChange,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        )
     }
 }
 
 @Composable
-private fun RulmaBottomBar(
-    tabs: List<RulmaTab>,
-    pagerState: PagerState,
-    messagesCount: Int,
-    examsCount: Int,
+fun RulmaBottomBar(
+    selectedTab: Int,
+    unreadMessages: Int,
     onSelectTab: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activePage = pagerState.currentPage
-
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        tonalElevation = 3.dp,
-        shadowElevation = 6.dp
+    NavigationBar(
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val selected = index == activePage
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { onSelectTab(index) }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = labelFor(tab, messagesCount, examsCount),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1
-                    )
-                }
-            }
+        RulmaTab.entries.forEachIndexed { index, tab ->
+            NavigationBarItem(
+                selected = index == selectedTab,
+                onClick = { onSelectTab(index) },
+                icon = {
+                    if (tab == RulmaTab.Messages && unreadMessages > 0) {
+                        BadgedBox(badge = { Badge { Text(unreadMessages.toString()) } }) {
+                            Icon(tab.icon, contentDescription = null)
+                        }
+                    } else {
+                        Icon(tab.icon, contentDescription = null)
+                    }
+                },
+                label = { Text(tab.title) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            )
         }
     }
 }
-
-private fun labelFor(tab: RulmaTab, messagesCount: Int, examsCount: Int): String =
-    when (tab) {
-        RulmaTab.Schedule -> tab.baseLabel
-        RulmaTab.Messages -> "${tab.baseLabel} ($messagesCount)"
-        RulmaTab.Exams -> "${tab.baseLabel} ($examsCount)"
-    }

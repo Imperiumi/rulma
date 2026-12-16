@@ -5,8 +5,15 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
-/** Rulma's blue header, matching the reference screen. */
-val RulmaHeaderBlue = Color(0xFF0067A0)
+/** Colours sampled from the original Wilma front page. */
+val RulmaStatusBlue = Color(0xFF0099CB)
+val RulmaHeaderBlue = Color(0xFF015D8C)
+val RulmaScreenBackground = Color(0xFF111111)
+val RulmaCardGray = Color(0xFF424242)
+val RulmaCardSchedule = Color(0xFF0B2F43)
+val RulmaStripeSchedule = Color(0xFFA9CDF4)
+val RulmaStripeYellow = Color(0xFFFFFF00)
+val RulmaStripeGreen = Color(0xFF80FD80)
 
 /** Primary blue used in the light scheme and as the brand accent. */
 val IconBlue = Color(0xFF0067A0)
@@ -75,12 +82,12 @@ internal val RulmaDarkScheme: ColorScheme by lazy {
         onTertiary = Color(0xFF00391A),
         tertiaryContainer = Color(0xFF1B5E20),
         onTertiaryContainer = Color(0xFFC8E6C9),
-        background = Color(0xFF121212),
-        onBackground = Color(0xFFF2F2F2),
-        surface = Color(0xFF121212),
-        onSurface = Color(0xFFF2F2F2),
-        surfaceVariant = Color(0xFF262626),
-        onSurfaceVariant = Color(0xFFB3B3B3),
+        background = RulmaScreenBackground,
+        onBackground = Color(0xFFFFFFFF),
+        surface = RulmaScreenBackground,
+        onSurface = Color(0xFFFFFFFF),
+        surfaceVariant = RulmaCardGray,
+        onSurfaceVariant = Color(0xFFBDBDBD),
         surfaceTint = DarkBlueAccent,
         inverseSurface = Color(0xFFF2F2F2),
         inverseOnSurface = Color(0xFF262626),
@@ -88,9 +95,9 @@ internal val RulmaDarkScheme: ColorScheme by lazy {
         outlineVariant = Color(0xFF3D3D3D),
         surfaceContainerLowest = Color(0xFF0D0D0D),
         surfaceContainerLow = Color(0xFF1C1C1C),
-        surfaceContainer = Color(0xFF262626),
-        surfaceContainerHigh = Color(0xFF303030),
-        surfaceContainerHighest = Color(0xFF3A3A3A),
+        surfaceContainer = RulmaCardGray,
+        surfaceContainerHigh = Color(0xFF4D4D4D),
+        surfaceContainerHighest = Color(0xFF575757),
         error = Color(0xFFFFB4AB),
         onError = Color(0xFF690005),
         errorContainer = Color(0xFF93000A),

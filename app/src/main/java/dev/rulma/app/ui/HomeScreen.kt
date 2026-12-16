@@ -2,6 +2,7 @@ package dev.rulma.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,8 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -28,62 +31,90 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.rulma.app.Exam
+import dev.rulma.app.HomeworkEntry
 import dev.rulma.app.Lesson
+import dev.rulma.app.NoteEntry
 import dev.rulma.app.WilmaMessage
-import dev.rulma.app.ui.theme.RulmaCardStripeBlue
-import dev.rulma.app.ui.theme.RulmaCardStripeCyan
-import dev.rulma.app.ui.theme.RulmaCardStripeGreen
-import dev.rulma.app.ui.theme.RulmaCardStripeOrange
-import dev.rulma.app.ui.theme.RulmaCardStripeYellow
+import dev.rulma.app.ui.theme.RulmaCardGray
+import dev.rulma.app.ui.theme.RulmaCardSchedule
 import dev.rulma.app.ui.theme.RulmaHeaderBlue
+import dev.rulma.app.ui.theme.RulmaStatusBlue
+import dev.rulma.app.ui.theme.RulmaStripeGreen
+import dev.rulma.app.ui.theme.RulmaStripeSchedule
+import dev.rulma.app.ui.theme.RulmaStripeYellow
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
 
-private val CardMetaStyle = TextStyle(
-    fontSize = 11.sp,
-    lineHeight = 14.sp,
+private val SectionStyle = TextStyle(
+    fontSize = 14.sp,
+    lineHeight = 16.sp,
     fontWeight = FontWeight.Normal
 )
 
-private val CardTitleStyle = TextStyle(
-    fontSize = 15.sp,
-    lineHeight = 19.sp,
-    fontWeight = FontWeight.SemiBold
+private val SubtitleStyle = TextStyle(
+    fontSize = 9.8.sp,
+    lineHeight = 11.sp,
+    fontWeight = FontWeight.Normal
 )
 
-private val SectionTitleStyle = TextStyle(
-    fontSize = 16.sp,
-    lineHeight = 20.sp,
-    fontWeight = FontWeight.Medium
+private val MetaStyle = TextStyle(
+    fontSize = 9.8.sp,
+    lineHeight = 13.sp,
+    fontWeight = FontWeight.Normal
 )
+
+private val CompactMetaStyle = MetaStyle.copy(fontSize = 9.2.sp)
+
+private val TitleStyle = TextStyle(
+    fontSize = 17.2.sp,
+    lineHeight = 20.sp,
+    fontWeight = FontWeight.Normal
+)
+
+private val DetailStyle = TextStyle(
+    fontSize = 12.5.sp,
+    lineHeight = 15.sp,
+    fontWeight = FontWeight.Normal
+)
+
+private val MutedText = Color(0xFFC4C4C4)
+private val SoftWhite = Color(0xFFE0E0E0)
+private val SectionText = Color(0xFFA9A9A9)
+private val ChevronGray = Color(0xFFA0A0A0)
 
 /**
- * Rulma home: a blue header over a near-black background, with dense
- * horizontally scrolling card carousels for the school data.
+ * Home screen laid out like the original Wilma front page: a plain blue header
+ * with a menu button and class caption, then flat, nearly square cards in dense
+ * horizontal rows on a black background.
  */
 @Composable
 fun HomeScreen(
@@ -91,16 +122,18 @@ fun HomeScreen(
     meals: Map<String, List<String>>,
     messages: List<WilmaMessage>,
     exams: List<Exam>,
-    baseUrl: String,
-    status: String,
-    refreshing: Boolean,
+    noteEntries: List<NoteEntry>,
+    homeworkEntries: List<HomeworkEntry>,
+    studentGroup: String,
+    username: String,
+    loading: Boolean,
     onMenuClick: () -> Unit,
-    onSyncClick: () -> Unit,
     onMessagesClick: () -> Unit,
     onLessonClick: (Lesson) -> Unit,
+    onNoteClick: (NoteEntry) -> Unit,
+    onHomeworkClick: (HomeworkEntry) -> Unit,
     onMessageClick: (WilmaMessage) -> Unit,
-    modifier: Modifier = Modifier,
-    loading: Boolean = false
+    modifier: Modifier = Modifier
 ) {
     val today = remember { LocalDate.now() }
     val now = remember { LocalTime.now() }
@@ -113,46 +146,83 @@ fun HomeScreen(
             .sortedBy { parseLessonTime(it.start) ?: LocalTime.MAX }
     }
     val dayMeals = meals[targetDate].orEmpty()
-    val notes = remember(lessons) {
-        lessons
-            .sortedByDescending { it.date }
-            .flatMap { lesson -> lesson.notes.map { note -> lesson to note } }
+
+    // Prefer the aggregated diary/homework lists from the backend. Older
+    // caches only carry notes/homework attached to scheduled lessons.
+    val notes = remember(noteEntries, lessons) {
+        if (noteEntries.isNotEmpty()) {
+            noteEntries
+        } else {
+            lessons
+                .sortedByDescending { it.date }
+                .flatMap { lesson ->
+                    lesson.notes.map { note ->
+                        NoteEntry(
+                            date = lesson.date,
+                            start = lesson.start,
+                            course = lesson.name,
+                            courseCode = lesson.courseCode,
+                            topic = note.topic,
+                            note = note.note,
+                            teacher = note.teacher
+                        )
+                    }
+                }
+        }
     }
-    val homework = remember(lessons) {
-        lessons
-            .sortedByDescending { it.date }
-            .flatMap { lesson -> lesson.homework.map { text -> lesson to text } }
+    val homework = remember(homeworkEntries, lessons) {
+        if (homeworkEntries.isNotEmpty()) {
+            homeworkEntries
+        } else {
+            lessons
+                .sortedByDescending { it.date }
+                .flatMap { lesson ->
+                    lesson.homework.map { text ->
+                        HomeworkEntry(
+                            date = lesson.date,
+                            course = lesson.name,
+                            courseCode = lesson.courseCode,
+                            text = text
+                        )
+                    }
+                }
+        }
     }
     val targetLabel = remember(targetDate, today) { scheduleLabel(targetDate, today) }
-    val host = remember(baseUrl) { baseUrl.substringAfter("://").trimEnd('/') }
-    val emptyText = if (loading) "Loading…" else "Nothing here yet."
+    val upcomingExams = remember(exams, today) {
+        exams.filter { exam ->
+            val examDate = runCatching { LocalDate.parse(exam.date.take(10)) }.getOrNull()
+            examDate != null && !examDate.isBefore(today)
+        }
+    }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color(0xFF111111)),
         contentPadding = PaddingValues(bottom = 28.dp)
     ) {
         item {
             HomeHeader(
-                today = today,
-                host = host,
-                status = status,
-                refreshing = refreshing,
+                title = greetingName(username),
+                groupName = studentGroup,
                 onMenuClick = onMenuClick,
-                onSyncClick = onSyncClick,
                 onMessagesClick = onMessagesClick
             )
         }
 
         item {
-            HomeSection(title = "Schedule", subtitle = targetLabel) {
+            HomeSection(
+                title = "Schedule",
+                subtitle = targetLabel,
+                topPadding = 7.dp
+            ) {
                 if (dayLessons.isEmpty() && dayMeals.isEmpty()) {
                     EmptySectionText(if (loading) "Loading…" else "No lessons on this day.")
                 } else {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(15.dp)
                     ) {
                         items(
                             dayLessons,
@@ -162,7 +232,7 @@ fun HomeScreen(
                         }
                         if (dayMeals.isNotEmpty()) {
                             item(key = "lunch") {
-                                LunchCard(meals = dayMeals, label = targetLabel)
+                                LunchCard(meals = dayMeals)
                             }
                         }
                     }
@@ -171,13 +241,13 @@ fun HomeScreen(
         }
 
         item {
-            HomeSection(title = "Messages") {
+            HomeSection(title = "Messages", topPadding = 13.dp) {
                 if (messages.isEmpty()) {
                     EmptySectionText(if (loading) "Loading…" else "No messages.")
                 } else {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(horizontal = 11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(messages, key = { it.id }) { message ->
                             MessageCard(
@@ -191,19 +261,18 @@ fun HomeScreen(
         }
 
         item {
-            HomeSection(title = "Lesson notes") {
+            HomeSection(title = "Lesson notes", topPadding = 15.dp) {
                 if (notes.isEmpty()) {
                     EmptySectionText(if (loading) "Loading…" else "No lesson notes.")
                 } else {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(horizontal = 11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(notes) { (lesson, note) ->
+                        items(notes) { entry ->
                             NoteCard(
-                                lesson = lesson,
-                                note = note,
-                                onClick = { onLessonClick(lesson) }
+                                entry = entry,
+                                onClick = { onNoteClick(entry) }
                             )
                         }
                     }
@@ -212,19 +281,18 @@ fun HomeScreen(
         }
 
         item {
-            HomeSection(title = "Homework") {
+            HomeSection(title = "Homework", topPadding = 11.dp) {
                 if (homework.isEmpty()) {
                     EmptySectionText(if (loading) "Loading…" else "No homework.")
                 } else {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(horizontal = 11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(homework) { (lesson, text) ->
+                        items(homework) { entry ->
                             HomeworkCard(
-                                lesson = lesson,
-                                text = text,
-                                onClick = { onLessonClick(lesson) }
+                                entry = entry,
+                                onClick = { onHomeworkClick(entry) }
                             )
                         }
                     }
@@ -233,15 +301,15 @@ fun HomeScreen(
         }
 
         item {
-            HomeSection(title = "Exams") {
-                if (exams.isEmpty()) {
-                    EmptySectionText(if (loading) "Loading…" else "No exams.")
+            HomeSection(title = "Exams", topPadding = 12.dp, contentGap = 12.dp) {
+                if (upcomingExams.isEmpty()) {
+                    EmptySectionText(if (loading) "Loading…" else "No upcoming exams.")
                 } else {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(horizontal = 11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(exams, key = { it.course + it.date + it.name }) { exam ->
+                        items(upcomingExams, key = { it.course + it.date + it.name + it.teacher }) { exam ->
                             ExamCard(exam = exam)
                         }
                     }
@@ -253,118 +321,138 @@ fun HomeScreen(
 
 @Composable
 private fun HomeHeader(
-    today: LocalDate,
-    host: String,
-    status: String,
-    refreshing: Boolean,
+    title: String,
+    groupName: String,
     onMenuClick: () -> Unit,
-    onSyncClick: () -> Unit,
     onMessagesClick: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxWidth().background(RulmaHeaderBlue)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(bottom = 30.dp)
-        ) {
-            Row(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Spacer(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 4.dp, end = 4.dp, top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .background(RulmaStatusBlue)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(136.dp)
             ) {
-                IconButton(onClick = onMenuClick) {
-                    Icon(
-                        imageVector = Icons.Filled.Menu,
-                        contentDescription = "Menu",
-                        tint = Color.White
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Rulma",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = today.format(
-                            DateTimeFormatter.ofPattern("EEEE d.M.", Locale.ENGLISH)
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.88f)
-                    )
-                }
-                IconButton(onClick = onSyncClick) {
-                    if (refreshing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = Color.White,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 2.dp, top = 1.5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onMenuClick,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .offset(x = (-0.5).dp, y = (-0.5).dp)
+                    ) {
                         Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = "Sync",
-                            tint = Color.White
+                            imageVector = Icons.Filled.Menu,
+                            contentDescription = "Menu",
+                            tint = Color.White,
+                            modifier = Modifier.size(25.dp)
                         )
                     }
+                    Text(
+                        text = title,
+                        style = TextStyle(
+                            fontSize = 18.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.Normal
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 18.dp, end = 8.dp)
+                    )
+                }
+                if (groupName.isNotBlank()) {
+                    Text(
+                        text = groupName,
+                        style = TextStyle(
+                            fontSize = 12.5.sp,
+                            lineHeight = 14.5.sp,
+                            fontWeight = FontWeight.Normal
+                        ),
+                        color = Color(0xFFBDE6FA),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(start = 8.dp, end = 8.dp, bottom = 0.dp)
+                    )
                 }
             }
-            val meta = listOf(status, host)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
-            if (meta.isNotBlank()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (status.startsWith("Error")) {
-                        Color(0xFFFFDAD6)
-                    } else {
-                        Color.White.copy(alpha = 0.72f)
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
         }
-        FloatingActionButton(
+        Surface(
             onClick = onMessagesClick,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp)
-                .offset(y = 26.dp),
-            containerColor = Color(0xFF1C86C0),
-            contentColor = Color.White,
-            shape = CircleShape
+                .padding(end = 5.5.dp)
+                .offset(y = 22.dp)
+                .size(45.dp),
+            shape = CircleShape,
+            color = RulmaHeaderBlue,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp
         ) {
-            val bubbleColor = Color(0xFF1C86C0)
-            Canvas(modifier = Modifier.size(24.dp)) {
-                val w = size.width
-                val h = size.height
-                drawRoundRect(
-                    color = Color.White,
-                    topLeft = Offset(w * 0.10f, h * 0.12f),
-                    size = Size(w * 0.80f, h * 0.62f),
-                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f)
-                )
-                val tail = Path().apply {
-                    moveTo(w * 0.24f, h * 0.68f)
-                    lineTo(w * 0.24f, h * 0.92f)
-                    lineTo(w * 0.44f, h * 0.72f)
-                    close()
-                }
-                drawPath(tail, Color.White)
-                listOf(0.30f, 0.50f, 0.70f).forEach { x ->
-                    drawCircle(
-                        color = bubbleColor,
-                        radius = w * 0.055f,
-                        center = Offset(w * x, h * 0.43f)
-                    )
-                }
+            Box(contentAlignment = Alignment.Center) {
+                ChatBubbleIcon(color = Color.White)
             }
+        }
+    }
+}
+
+@Composable
+private fun ChatBubbleIcon(color: Color) {
+    val lineColor = Color(0xFF0E4C61)
+    Canvas(modifier = Modifier.size(24.dp).offset(y = 1.dp)) {
+        val bodyLeft = 4.4.dp.toPx()
+        val bodyTop = 3.4.dp.toPx()
+        val bodyWidth = 15.6.dp.toPx()
+        val bodyHeight = 11.8.dp.toPx()
+        val radius = 1.8.dp.toPx()
+        // Filled speech bubble with a small tail at the bottom-left.
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(bodyLeft, bodyTop),
+            size = Size(bodyWidth, bodyHeight),
+            cornerRadius = CornerRadius(radius, radius)
+        )
+        val tailX = bodyLeft + 1.0.dp.toPx()
+        val tailTop = bodyTop + bodyHeight - 1.0.dp.toPx()
+        val tailBottom = bodyTop + bodyHeight + 3.4.dp.toPx()
+        val tailInnerX = bodyLeft + 4.6.dp.toPx()
+        val tailInnerY = bodyTop + bodyHeight - 0.6.dp.toPx()
+        val tail = Path().apply {
+            moveTo(tailX, tailTop)
+            lineTo(tailX, tailBottom)
+            lineTo(tailInnerX, tailInnerY)
+            close()
+        }
+        drawPath(path = tail, color = color)
+        // Three short blue text lines inside the white bubble.
+        val lineStart = bodyLeft + 2.1.dp.toPx()
+        val lineEnd = lineStart + 10.2.dp.toPx()
+        val lineWidth = 0.9.dp.toPx()
+        listOf(3.1.dp, 5.8.dp, 8.5.dp).forEach { offset ->
+            val y = bodyTop + offset.toPx()
+            drawLine(
+                color = lineColor,
+                start = Offset(lineStart, y),
+                end = Offset(lineEnd, y),
+                strokeWidth = lineWidth,
+                cap = StrokeCap.Round
+            )
         }
     }
 }
@@ -378,54 +466,65 @@ fun RulmaSubHeader(
     onMenuClick: () -> Unit,
     onSyncClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(RulmaHeaderBlue)
-            .statusBarsPadding()
-            .height(64.dp)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onMenuClick) {
-            Icon(
-                imageVector = Icons.Filled.Menu,
-                contentDescription = "Menu",
-                tint = Color.White
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (subtitle.isNotBlank()) {
+    Column(modifier = Modifier.fillMaxWidth().background(RulmaHeaderBlue)) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(RulmaStatusBlue)
+                .windowInsetsPadding(WindowInsets.statusBars)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .padding(end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onMenuClick, modifier = Modifier.size(52.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.Menu,
+                    contentDescription = "Menu",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.78f),
+                    text = title,
+                    style = TextStyle(
+                        fontSize = 19.sp,
+                        lineHeight = 23.sp,
+                        fontWeight = FontWeight.Normal
+                    ),
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+                        color = Color(0xFFD2E5EF),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-        }
-        IconButton(onClick = onSyncClick) {
-            if (refreshing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    color = Color.White,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Sync",
-                    tint = Color.White
-                )
+            IconButton(onClick = onSyncClick, modifier = Modifier.size(44.dp)) {
+                if (refreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = "Sync",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
     }
@@ -434,202 +533,271 @@ fun RulmaSubHeader(
 @Composable
 private fun HomeSection(
     title: String,
+    topPadding: Dp,
     subtitle: String? = null,
+    contentGap: Dp = 11.dp,
     content: @Composable () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = topPadding)) {
         Text(
             text = title,
-            style = SectionTitleStyle,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
-            modifier = Modifier.padding(horizontal = 16.dp)
+            style = SectionStyle,
+            color = SectionText,
+            modifier = Modifier.padding(start = 9.dp, end = 8.dp)
         )
         if (!subtitle.isNullOrBlank()) {
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp)
+                style = SubtitleStyle,
+                color = Color(0xFFA8A8A8),
+                modifier = Modifier.padding(horizontal = 8.dp)
             )
+        } else {
+            Spacer(Modifier.height(contentGap))
         }
-        Spacer(Modifier.height(8.dp))
         content()
     }
 }
 
 @Composable
 private fun ScheduleCard(lesson: Lesson, onClick: () -> Unit) {
-    RulmaCard(
-        stripe = RulmaCardStripeBlue,
-        onClick = onClick,
-        modifier = Modifier.width(200.dp).height(94.dp)
+    val timeText = "${cardClock(lesson.start)} - ${cardClock(lesson.end)}"
+    val codeText = scheduleRoomLabel(lesson.room)
+    ReferenceCard(
+        width = 140.dp,
+        height = 73.dp,
+        background = RulmaCardSchedule,
+        stripe = RulmaStripeSchedule,
+        stripeWidth = 7.dp,
+        topPadding = 1.dp,
+        chevronTint = Color(0xFFD0D0D0),
+        onClick = onClick
     ) {
-        val meta = listOf(
-            "${lesson.start}–${lesson.end}",
-            listOf(lesson.courseCode, lesson.room)
-                .filter { it.isNotBlank() }
-                .joinToString(" ")
-        ).filter { it.isNotBlank() }.joinToString(" · ")
-        CardMeta(meta)
-        Spacer(Modifier.height(4.dp))
-        CardTitle(lesson.name)
+        CardMeta(timeText, compact = true)
+        Spacer(Modifier.height(3.dp))
+        CardTitle(lesson.name, maxLines = 1)
+        Spacer(Modifier.height(3.dp))
+        CardDetail(codeText)
     }
 }
 
 @Composable
-private fun LunchCard(meals: List<String>, label: String) {
-    RulmaCard(
-        stripe = RulmaCardStripeGreen,
-        modifier = Modifier.width(200.dp).height(94.dp)
+private fun LunchCard(meals: List<String>) {
+    ReferenceCard(
+        width = 140.dp,
+        height = 73.dp,
+        background = RulmaCardSchedule,
+        stripe = RulmaStripeSchedule,
+        stripeWidth = 7.dp,
+        topPadding = 3.dp,
+        chevronTint = Color(0xFFD0D0D0)
     ) {
-        CardMeta("Lounas · $label")
-        Spacer(Modifier.height(4.dp))
-        CardTitle(meals.joinToString(" · "))
+        CardMeta("Lounas", compact = true)
+        Spacer(Modifier.height(1.dp))
+        CardTitle(meals.joinToString(" · "), maxLines = 2)
     }
 }
 
 @Composable
 private fun MessageCard(message: WilmaMessage, onClick: () -> Unit) {
-    RulmaCard(
-        stripe = RulmaCardStripeCyan,
-        onClick = onClick,
-        modifier = Modifier.width(210.dp).height(94.dp)
+    ReferenceCard(
+        width = 240.dp,
+        height = 82.dp,
+        background = RulmaCardGray,
+        topPadding = 10.3.dp,
+        onClick = onClick
     ) {
-        val prefix = if (message.unread) "● " else ""
-        CardMeta(prefix + listOf(message.date, message.sender).filter { it.isNotBlank() }.joinToString(" · "))
-        Spacer(Modifier.height(4.dp))
-        CardTitle(message.subject)
+        CardMeta(formatCardDate(message.date))
+        Spacer(Modifier.height(1.5.dp))
+        CardTitle(message.subject, maxLines = 2)
+        if (message.sender.isNotBlank()) {
+            Spacer(Modifier.height(1.5.dp))
+            CardDetail(message.sender, color = Color(0xFFD2D2D2))
+        }
     }
 }
 
 @Composable
-private fun NoteCard(lesson: Lesson, note: dev.rulma.app.LessonNote, onClick: () -> Unit) {
-    RulmaCard(
-        stripe = RulmaCardStripeGreen,
-        onClick = onClick,
-        modifier = Modifier.width(210.dp).height(94.dp)
+private fun NoteCard(entry: NoteEntry, onClick: () -> Unit) {
+    val noteLines = entry.note
+        .split('\n')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    val mainText = noteLines.firstOrNull()
+        ?.takeIf { it.isNotBlank() }
+        ?: entry.topic.ifBlank { entry.course }
+    val details = buildList {
+        noteLines.drop(1).forEach { if (it.isNotBlank() && it != mainText) add(it) }
+        if (entry.topic.isNotBlank() && entry.topic != mainText && !contains(entry.topic)) {
+            add(entry.topic)
+        }
+        if (entry.course.isNotBlank() && entry.course != mainText && !contains(entry.course)) {
+            add(entry.course)
+        }
+    }.take(2)
+    val combined = listOf(entry.topic, entry.note).joinToString(" ")
+    val isLate = combined.contains("Myöhäst", ignoreCase = true) ||
+        combined.contains("tuntila", ignoreCase = true) ||
+        combined.contains("myöh", ignoreCase = true)
+    ReferenceCard(
+        width = 240.dp,
+        height = 83.dp,
+        background = RulmaCardGray,
+        stripe = if (isLate) RulmaStripeYellow else RulmaStripeGreen,
+        stripeWidth = 7.dp,
+        topPadding = 1.dp,
+        onClick = onClick
     ) {
-        CardMeta(
-            listOf(cardDate(lesson.date), lesson.start, lesson.name)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
-        )
-        Spacer(Modifier.height(4.dp))
-        CardTitle(note.topic.ifBlank { note.note })
+        CardMeta(noteTimeLabel(entry.date, entry.start))
+        Spacer(Modifier.height(2.dp))
+        CardTitle(mainText, maxLines = 1)
+        if (details.isNotEmpty()) {
+            Spacer(Modifier.height(4.5.dp))
+        }
+        details.forEachIndexed { index, line ->
+            if (index > 0) Spacer(Modifier.height(1.5.dp))
+            CardDetail(line, maxLines = 1)
+        }
     }
 }
 
 @Composable
-private fun HomeworkCard(lesson: Lesson, text: String, onClick: () -> Unit) {
-    RulmaCard(
-        stripe = RulmaCardStripeYellow,
-        onClick = onClick,
-        modifier = Modifier.width(210.dp).height(94.dp)
+private fun HomeworkCard(entry: HomeworkEntry, onClick: () -> Unit) {
+    ReferenceCard(
+        width = 240.dp,
+        height = 97.dp,
+        background = RulmaCardGray,
+        topPadding = 10.dp,
+        onClick = onClick
     ) {
-        CardMeta(cardDate(lesson.date) + " · " + lesson.name)
-        Spacer(Modifier.height(4.dp))
-        CardTitle(text)
+        CardMeta(cardDate(entry.date))
+        Spacer(Modifier.height(1.5.dp))
+        CardTitle(entry.course, maxLines = 2)
+        if (entry.text.isNotBlank()) {
+            Spacer(Modifier.height(4.5.dp))
+            CardDetail(entry.text, maxLines = 2)
+        }
     }
 }
 
 @Composable
 private fun ExamCard(exam: Exam) {
-    RulmaCard(
-        stripe = RulmaCardStripeOrange,
-        modifier = Modifier.width(210.dp).height(94.dp)
+    val lines = listOf(exam.course, exam.teacher, exam.verbal)
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+    val details = when {
+        lines.isEmpty() -> ""
+        else -> lines.joinToString("\n")
+    }
+    ReferenceCard(
+        width = 240.dp,
+        height = 80.dp,
+        background = RulmaCardGray,
+        topPadding = 10.5.dp,
+        chevronTint = Color(0xFF9E9E9E)
     ) {
-        CardMeta(
-            listOf(exam.date, exam.course)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
-        )
-        Spacer(Modifier.height(4.dp))
-        CardTitle(exam.name.ifBlank { exam.course })
+        CardMeta(cardDate(exam.date))
+        Spacer(Modifier.height(1.dp))
+        CardTitle(exam.name.ifBlank { exam.course }, maxLines = 1)
+        if (details.isNotBlank()) {
+            Spacer(Modifier.height(5.dp))
+            CardDetail(details, maxLines = 2)
+        }
     }
 }
 
 @Composable
-private fun CardMeta(text: String) {
+private fun CardMeta(text: String, color: Color = MutedText, compact: Boolean = false) {
     Text(
         text = text,
-        style = CardMetaStyle,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = if (compact) CompactMetaStyle else MetaStyle,
+        color = color,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
 }
 
 @Composable
-private fun CardTitle(text: String) {
+private fun CardTitle(text: String, maxLines: Int) {
     Text(
         text = text,
-        style = CardTitleStyle,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 2,
+        style = TitleStyle,
+        color = Color.White,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(end = 19.dp)
+    )
+}
+
+@Composable
+private fun CardDetail(text: String, maxLines: Int = 1, color: Color = SoftWhite) {
+    Text(
+        text = text,
+        style = DetailStyle,
+        color = color,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis
     )
 }
 
 @Composable
-private fun RulmaCard(
-    stripe: Color,
-    modifier: Modifier,
+private fun ReferenceCard(
+    width: Dp,
+    height: Dp,
+    background: Color,
     onClick: (() -> Unit)? = null,
-    showChevron: Boolean = true,
+    stripe: Color? = null,
+    stripeWidth: Dp = 7.dp,
+    topPadding: Dp = 4.dp,
+    chevronTint: Color = ChevronGray,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(10.dp)
-    if (onClick != null) {
-        Surface(
-            onClick = onClick,
-            modifier = modifier,
-            shape = shape,
-            color = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            CardBody(stripe, showChevron, content)
-        }
-    } else {
-        Surface(
-            modifier = modifier,
-            shape = shape,
-            color = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            CardBody(stripe, showChevron, content)
-        }
-    }
-}
-
-@Composable
-private fun CardBody(
-    stripe: Color,
-    showChevron: Boolean,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Row(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .width(5.dp)
-                .fillMaxHeight()
-                .background(stripe)
-        )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-            content = content
-        )
-        if (showChevron) {
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier
-                    .align(Alignment.CenterVertically)
-                    .padding(end = 8.dp)
-                    .size(20.dp)
-            )
+    val shape = RoundedCornerShape(2.dp)
+    Box(
+        modifier = Modifier
+            .width(width)
+            .height(height)
+            .shadow(elevation = 3.dp, shape = shape, clip = false)
+            .clip(shape)
+            .background(background)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+    ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (stripe != null) {
+                Box(
+                    modifier = Modifier
+                        .width(stripeWidth)
+                        .fillMaxHeight()
+                        .background(stripe)
+                )
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = when {
+                                stripe == null -> 10.dp
+                                background == RulmaCardSchedule -> 6.dp
+                                else -> 1.dp
+                            },
+                            end = 5.dp,
+                            top = topPadding,
+                            bottom = 2.dp
+                        ),
+                    content = content
+                )
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = chevronTint,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 7.dp)
+                        .size(18.dp)
+                )
+            }
         }
     }
 }
@@ -638,16 +806,66 @@ private fun CardBody(
 private fun EmptySectionText(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp)
+        style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+        color = MutedText,
+        modifier = Modifier.padding(horizontal = 8.dp)
     )
 }
 
-private fun cardDate(iso: String): String =
-    runCatching {
-        LocalDate.parse(iso).format(DateTimeFormatter.ofPattern("d.M.yyyy", Locale.ENGLISH))
-    }.getOrDefault(iso)
+private fun greetingName(username: String): String {
+    val local = username.substringBefore('@').trim()
+    if (local.isEmpty()) return "Rulma"
+    val parts = local
+        .split('.', '_', '-', ' ')
+        .filter { it.isNotBlank() }
+        .map { word -> word.replaceFirstChar { ch -> ch.titlecase(Locale.getDefault()) } }
+    return if (parts.isEmpty()) "Rulma" else "Hei, ${parts.joinToString(" ")}"
+}
+
+private fun cardClock(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    val withoutLeadingZero = if (trimmed.length >= 2 && trimmed[0] == '0' && trimmed[1].isDigit()) {
+        trimmed.substring(1)
+    } else {
+        trimmed
+    }
+    return withoutLeadingZero.replace(':', '.')
+}
+
+private fun cardDate(iso: String): String {
+    val value = iso.trim()
+    if (value.isEmpty()) return ""
+    val datePart = value.take(10)
+    val rest = value.drop(10).trim()
+    return runCatching {
+        val formatted = LocalDate.parse(datePart)
+            .format(DateTimeFormatter.ofPattern("d.M.yyyy", Locale.ENGLISH))
+        if (rest.isNotEmpty()) "$formatted $rest" else formatted
+    }.getOrDefault(value.replace('-', '.'))
+}
+
+private fun formatCardDate(raw: String): String = cardDate(raw)
+
+private fun noteTimeLabel(date: String, start: String): String {
+    val datePart = cardDate(date).substringBefore(' ')
+    val timePart = cardClock(start)
+    return listOf(datePart, timePart).filter { it.isNotBlank() }.joinToString(" ")
+}
+
+private fun scheduleRoomLabel(room: String): String {
+    val raw = room.trim()
+    if (raw.isEmpty()) return ""
+    val first = raw.split(',').map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return ""
+    // Wilma room captions look like "KS_A2TS06_Giga (laitetila)" or
+    // "KS_U5OP03 (U536)_Oppimistila 35"; show the short room code on cards.
+    val parts = first.split('_')
+    if (parts.size >= 2 && parts[0].equals("KS", ignoreCase = true)) {
+        val code = parts[1].substringBefore(" (").trim()
+        if (code.isNotEmpty()) return code
+    }
+    return first
+}
 
 private fun scheduleLabel(targetIso: String, today: LocalDate): String {
     val date = runCatching { LocalDate.parse(targetIso) }.getOrNull() ?: return targetIso
@@ -656,5 +874,5 @@ private fun scheduleLabel(targetIso: String, today: LocalDate): String {
         date == today.plusDays(1) -> "Tomorrow"
         else -> date.dayOfWeek.getDisplayName(JavaTextStyle.FULL, Locale.ENGLISH)
     }
-    return "$prefix, ${cardDate(targetIso)}"
+    return "$prefix ${cardDate(targetIso)}"
 }

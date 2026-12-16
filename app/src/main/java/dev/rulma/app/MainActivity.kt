@@ -112,6 +112,25 @@ data class LessonNote(
 )
 
 @Immutable
+data class NoteEntry(
+    val date: String = "",
+    val start: String = "",
+    val course: String = "",
+    val courseCode: String = "",
+    val topic: String = "",
+    val note: String = "",
+    val teacher: String = ""
+)
+
+@Immutable
+data class HomeworkEntry(
+    val date: String = "",
+    val course: String = "",
+    val courseCode: String = "",
+    val text: String = ""
+)
+
+@Immutable
 data class Lesson(
     val date: String,
     val day: Int,
@@ -148,7 +167,10 @@ data class WilmaMessage(
 @Immutable
 data class OverviewData(
     val baseUrl: String = DEFAULT_BASE_URL,
+    val studentGroup: String = "",
     val lessons: List<Lesson> = emptyList(),
+    val noteEntries: List<NoteEntry> = emptyList(),
+    val homeworkEntries: List<HomeworkEntry> = emptyList(),
     val exams: List<Exam> = emptyList(),
     val messages: List<WilmaMessage> = emptyList(),
     val meals: Map<String, List<String>> = emptyMap(),
@@ -237,9 +259,43 @@ fun parseOverview(raw: String): OverviewData {
         }
     } else emptyList()
 
+    val noteEntriesArr = root.optJSONArray("notes")
+    val noteEntries = if (noteEntriesArr != null) {
+        (0 until noteEntriesArr.length()).mapNotNull { i ->
+            val o = noteEntriesArr.optJSONObject(i) ?: return@mapNotNull null
+            val entry = NoteEntry(
+                date = o.optString("date"),
+                start = o.optString("start"),
+                course = o.optString("course"),
+                courseCode = o.optString("courseCode"),
+                topic = o.optString("topic"),
+                note = o.optString("note"),
+                teacher = o.optString("teacher")
+            )
+            if (entry.topic.isBlank() && entry.note.isBlank()) null else entry
+        }
+    } else emptyList()
+
+    val homeworkEntriesArr = root.optJSONArray("homeworks")
+    val homeworkEntries = if (homeworkEntriesArr != null) {
+        (0 until homeworkEntriesArr.length()).mapNotNull { i ->
+            val o = homeworkEntriesArr.optJSONObject(i) ?: return@mapNotNull null
+            val entry = HomeworkEntry(
+                date = o.optString("date"),
+                course = o.optString("course"),
+                courseCode = o.optString("courseCode"),
+                text = o.optString("text")
+            )
+            if (entry.text.isBlank()) null else entry
+        }
+    } else emptyList()
+
     return OverviewData(
         baseUrl = root.optString("base_url", DEFAULT_BASE_URL),
+        studentGroup = root.optString("studentGroup").trim(),
         lessons = lessons,
+        noteEntries = noteEntries,
+        homeworkEntries = homeworkEntries,
         exams = exams,
         messages = messages,
         meals = OverviewCache.parseMeals(root)
@@ -680,16 +736,62 @@ class MainActivity : ComponentActivity() {
                             meals = if (saved.menuUrl.isBlank()) emptyMap() else data.meals,
                             messages = data.messages,
                             exams = data.exams,
-                            baseUrl = baseUrl,
-                            status = status,
-                            refreshing = refreshing,
+                            noteEntries = data.noteEntries,
+                            homeworkEntries = data.homeworkEntries,
+                            studentGroup = data.studentGroup,
+                            username = username,
                             loading = !cacheLoaded,
                             onMenuClick = openDrawer,
-                            onSyncClick = {
-                                triggerSync(baseUrl, username, password, saved.menuUrl)
-                            },
                             onMessagesClick = { destination = RulmaDestination.Messages },
                             onLessonClick = { openedLesson = it },
+                            onNoteClick = { entry ->
+                                val match = data.lessons.firstOrNull {
+                                    it.date == entry.date &&
+                                        ((entry.courseCode.isNotBlank() && it.courseCode == entry.courseCode) ||
+                                            (entry.course.isNotBlank() && it.name == entry.course))
+                                }
+                                openedLesson = match?.copy(
+                                    notes = if (match.notes.any { it.note == entry.note && it.topic == entry.topic }) {
+                                        match.notes
+                                    } else {
+                                        match.notes + LessonNote(entry.topic, entry.note, entry.teacher)
+                                    }
+                                ) ?: Lesson(
+                                    date = entry.date,
+                                    day = 0,
+                                    start = entry.start,
+                                    end = "",
+                                    name = entry.course.ifBlank { entry.courseCode },
+                                    room = "",
+                                    teacher = entry.teacher,
+                                    courseCode = entry.courseCode,
+                                    notes = listOf(LessonNote(entry.topic, entry.note, entry.teacher))
+                                )
+                            },
+                            onHomeworkClick = { entry ->
+                                val match = data.lessons.firstOrNull {
+                                    it.date == entry.date &&
+                                        ((entry.courseCode.isNotBlank() && it.courseCode == entry.courseCode) ||
+                                            (entry.course.isNotBlank() && it.name == entry.course))
+                                }
+                                openedLesson = match?.copy(
+                                    homework = if (match.homework.contains(entry.text)) {
+                                        match.homework
+                                    } else {
+                                        match.homework + entry.text
+                                    }
+                                ) ?: Lesson(
+                                    date = entry.date,
+                                    day = 0,
+                                    start = "",
+                                    end = "",
+                                    name = entry.course.ifBlank { entry.courseCode },
+                                    room = "",
+                                    teacher = "",
+                                    courseCode = entry.courseCode,
+                                    homework = listOf(entry.text)
+                                )
+                            },
                             onMessageClick = { openMessage(it) },
                             modifier = Modifier.fillMaxSize()
                         )

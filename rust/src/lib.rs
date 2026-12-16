@@ -43,6 +43,25 @@ struct Cache {
     /// Normalised `YYYY-MM-DD` -> meal lines. Capped when parsed.
     #[serde(default)]
     meals: HashMap<String, Vec<String>>,
+    /// Attendance / lesson notes (tuntimerkinnät) parsed from Wilma's
+    /// attendance view. Kept raw enough to resolve the course name and
+    /// timetable start time when formatting the overview.
+    #[serde(default)]
+    attendance: Vec<AttendanceInfo>,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+struct AttendanceInfo {
+    #[serde(default)]
+    date: String,
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    detail: String,
+    #[serde(default)]
+    teacher: String,
 }
 
 const MAX_MEALS_PER_DAY: usize = 12;
@@ -981,6 +1000,153 @@ async fn login(client: &Client, base: &str, user: &str, pass: &str) -> Res<()> {
     Ok(())
 }
 
+fn html_unescape(input: &str) -> String {
+    input
+        .replace("&nbsp;", " ")
+        .replace("&#160;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&auml;", "ä")
+        .replace("&Auml;", "Ä")
+        .replace("&ouml;", "ö")
+        .replace("&Ouml;", "Ö")
+        .replace("&aring;", "å")
+        .replace("&Aring;", "Å")
+}
+
+fn extract_student_prefix(html: &str) -> Option<String> {
+    let mut rest = html;
+    while let Some(pos) = rest.find("href=\"/!") {
+        let after = &rest[pos + 8..];
+        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            return Some(digits);
+        }
+        rest = &rest[pos + 8..];
+    }
+    None
+}
+
+fn parse_attendance_html(html: &str, out: &mut Vec<AttendanceInfo>) {
+    let mut cursor = 0usize;
+    let mut seen: HashSet<(String, String, String, String)> = HashSet::new();
+    while let Some(tr_start) = html[cursor..].find("<tr") {
+        let start = cursor + tr_start;
+        let Some(tr_end_rel) = html[start..].find("</tr>") else {
+            break;
+        };
+        let row = &html[start..start + tr_end_rel];
+        cursor = start + tr_end_rel + 5;
+
+        let Some(date_pos) = row.find("align=\"right\">") else {
+            continue;
+        };
+        let date_text = row[date_pos + 14..]
+            .split('<')
+            .next()
+            .unwrap_or("")
+            .trim();
+        let date = normalize_date(date_text);
+        if date_text.is_empty() || !date_text.contains('.') {
+            continue;
+        }
+
+        let mut pos = 0usize;
+        while let Some(td_rel) = row[pos..].find("<td") {
+            let td_start = pos + td_rel;
+            let Some(td_end_rel) = row[td_start..].find("</td>") else {
+                break;
+            };
+            let cell = &row[td_start..td_start + td_end_rel + 5];
+            pos = td_start + td_end_rel + 5;
+            if !cell.contains("class=\"event") {
+                continue;
+            }
+            let open_end = cell.find('>').unwrap_or(cell.len());
+            let open = &cell[..open_end];
+            let Some(title_pos) = open.find("title=\"") else {
+                continue;
+            };
+            let title_raw = &open[title_pos + 7..];
+            let title_attr = title_raw.split('"').next().unwrap_or("");
+            let decoded = html_unescape(title_attr);
+            let (left, teacher) = match decoded.rsplit_once(" /") {
+                Some((l, t)) => (l.trim(), t.trim()),
+                None => (decoded.trim(), ""),
+            };
+            let (code_raw, desc_raw) = match left.split_once(';') {
+                Some((c, d)) => (c.trim(), d.trim()),
+                None => (left, ""),
+            };
+            if code_raw.is_empty() || desc_raw.is_empty() {
+                continue;
+            }
+            let mut title = desc_raw.to_string();
+            let mut detail = String::new();
+            if desc_raw.starts_with("Myöhästyminen") {
+                title = "Myöhästynyt tunnilta".to_string();
+                detail = desc_raw
+                    .trim_start_matches("Myöhästyminen")
+                    .trim_start_matches(';')
+                    .trim()
+                    .to_string();
+            } else if desc_raw.starts_with("Muu merkintä") {
+                title = "Muu merkintä".to_string();
+                if let Some(i) = desc_raw.find("POS:") {
+                    detail = desc_raw[i..].trim().to_string();
+                } else if let Some(i) = desc_raw.find("NEG:") {
+                    detail = desc_raw[i..].trim().to_string();
+                }
+            } else if let Some((before, _)) = desc_raw.split_once(',') {
+                if desc_raw.starts_with("Poissa") {
+                    title = before.trim().to_string();
+                }
+            }
+            let key = (date.clone(), code_raw.to_string(), title.clone(), teacher.to_string());
+            if seen.insert(key) {
+                out.push(AttendanceInfo {
+                    date: date.clone(),
+                    code: code_raw.to_string(),
+                    title: title.replace("  ", " ").trim().to_string(),
+                    detail: detail.replace("  ", " ").trim().to_string(),
+                    teacher: teacher.to_string(),
+                });
+            }
+        }
+    }
+}
+
+async fn fetch_attendance(client: &Client, base: &str) -> Vec<AttendanceInfo> {
+    let Ok(resp) = client.get(format!("{base}/")).send().await else {
+        return Vec::new();
+    };
+    let Ok(html) = resp.text().await else {
+        return Vec::new();
+    };
+    let Some(prefix) = extract_student_prefix(&html) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for url in [
+        format!("{base}/!{prefix}/attendance/view"),
+        format!("{base}/!{prefix}/attendance/view?range=-1"),
+    ] {
+        if let Ok(resp) = client.get(&url).send().await {
+            if resp.status().is_success() {
+                if let Ok(page) = resp.text().await {
+                    parse_attendance_html(&page, &mut out);
+                }
+            }
+        }
+    }
+    let mut seen: HashSet<(String, String, String, String, String)> = HashSet::new();
+    out.retain(|n| seen.insert((n.date.clone(), n.code.clone(), n.title.clone(), n.detail.clone(), n.teacher.clone())));
+    out
+}
+
 async fn refresh(
     dir: &str,
     raw_base: &str,
@@ -1014,6 +1180,12 @@ async fn refresh(
     }
     let schedule = sched.ok_or("login failed or no schedule")?;
     let messages = fetch_messages(&client, &base).await;
+    let fetched_attendance = fetch_attendance(&client, &base).await;
+    let attendance = if fetched_attendance.is_empty() && same_host {
+        old.attendance.clone()
+    } else {
+        fetched_attendance
+    };
 
     // Lunch is optional and must never make the Wilma sync fail. Invalid,
     // unreachable or unparseable menus simply keep the previous meals, but only
@@ -1048,6 +1220,7 @@ async fn refresh(
         },
         menu_url,
         meals,
+        attendance,
     };
     save_cache(dir, &new)?;
     save_overview(dir, &new);
@@ -1343,10 +1516,23 @@ fn build_course_index(schedule: &Value) -> HashMap<i64, CourseInfo> {
                     .collect()
             })
             .unwrap_or_default();
+        let course_name = {
+            let name = text("CourseName");
+            if !name.is_empty() {
+                name
+            } else {
+                let caption = text("Caption");
+                if !caption.is_empty() {
+                    caption
+                } else {
+                    text("FullCaption")
+                }
+            }
+        };
         index.insert(
             id,
             CourseInfo {
-                name: text("CourseName"),
+                name: course_name,
                 code: text("CourseCode"),
                 teachers: string_list(group, "Teachers", "TeacherName", "TeacherCode"),
                 homework,
@@ -1357,9 +1543,104 @@ fn build_course_index(schedule: &Value) -> HashMap<i64, CourseInfo> {
     index
 }
 
+/// Best-effort lookup of the student's class/group caption shown in the
+/// original Wilma header. Different Wilma versions put it under different
+/// keys; if nothing matches this returns an empty string.
+fn extract_student_group(schedule: &Value) -> String {
+    const KEYS: &[&str] = &[
+        "StudentGroup",
+        "StudentGroupName",
+        "GroupName",
+        "GroupCaption",
+        "ClassName",
+        "ClassCaption",
+        "StudentClass",
+        "HomeGroup",
+        "Class",
+        "Group",
+        "Luokka",
+        "Koulutus",
+    ];
+    fn walk(v: &Value, keys: &[&str], depth: usize) -> Option<String> {
+        if depth > 3 {
+            return None;
+        }
+        let map = v.as_object()?;
+        for key in keys {
+            if let Some(s) = map.get(*key).and_then(|x| x.as_str()) {
+                let t = s.trim();
+                if t.len() >= 3 && t.len() <= 300 {
+                    return Some(t.to_string());
+                }
+            }
+        }
+        for key in [
+            "Student",
+            "StudentInfo",
+            "User",
+            "UserInfo",
+            "Profile",
+            "Group",
+            "GroupInfo",
+            "Class",
+            "ClassInfo",
+            "Info",
+        ] {
+            if let Some(child) = map.get(key) {
+                if let Some(found) = walk(child, keys, depth + 1) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+    if let Some(found) = walk(schedule, KEYS, 0) {
+        return found;
+    }
+    // The overview JSON reliably carries the class code on each scheduled
+    // lesson and on the course groups; use it when no fuller group caption is
+    // available from another key.
+    for key in ["Schedule", "Groups"] {
+        if let Some(items) = schedule.get(key).and_then(|v| v.as_array()) {
+            for item in items {
+                if let Some(c) = item.get("Class").and_then(|v| v.as_str()) {
+                    let t = c.trim();
+                    if !t.is_empty() && t.len() <= 300 {
+                        return t.to_string();
+                    }
+                }
+            }
+        }
+    }
+    String::new()
+}
+
 fn format_overview_json(c: &Cache) -> String {
     let courses = build_course_index(&c.schedule);
     let mut lessons: Vec<Value> = Vec::new();
+    let mut start_by_group_date: HashMap<(i64, String), String> = HashMap::new();
+    let mut attendance_start: HashMap<(String, String), String> = HashMap::new();
+    if let Some(items) = c.schedule.get("Schedule").and_then(|s| s.as_array()) {
+        for e in items {
+            let start = e["Start"].as_str().unwrap_or("").to_string();
+            if let Some(groups) = e["Groups"].as_array() {
+                for group in groups {
+                    if let Some(id) = group["Id"].as_i64() {
+                        if let Some(dates) = e["DateArray"].as_array() {
+                            for d in dates {
+                                if let Some(date_str) = d.as_str() {
+                                    start_by_group_date.insert(
+                                        (id, normalize_date(date_str)),
+                                        start.clone(),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     if let Some(items) = c.schedule.get("Schedule").and_then(|s| s.as_array()) {
         for e in items {
@@ -1402,6 +1683,13 @@ fn format_overview_json(c: &Cache) -> String {
                 for d in dates {
                     if let Some(date_str) = d.as_str() {
                         let date_key = normalize_date(date_str);
+                        if let Some(c) = course {
+                            if !c.code.is_empty() {
+                                attendance_start
+                                    .entry((c.code.clone(), date_key.clone()))
+                                    .or_insert_with(|| e["Start"].as_str().unwrap_or("").to_string());
+                            }
+                        }
                         let homework: Vec<String> = course
                             .map(|c| {
                                 c.homework
@@ -1466,7 +1754,7 @@ let teacher = ex["Teachers"]
 json!({
 "course": ex["CourseTitle"].as_str().or_else(|| ex["Course"].as_str()).unwrap_or("?"),
 "name": ex["Name"].as_str().unwrap_or(""),
-"date": ex["Date"].as_str().unwrap_or(""),
+"date": normalize_date(ex["Date"].as_str().unwrap_or("")),
 "grade": ex["Grade"].as_str().unwrap_or("-"),
 "verbal": ex["VerbalGrade"].as_str().unwrap_or(""),
 "teacher": teacher,
@@ -1522,9 +1810,74 @@ json!({
         })
         .unwrap_or_default();
 
+    let mut note_items: Vec<Value> = Vec::new();
+    let mut homework_items: Vec<Value> = Vec::new();
+    for (id, course) in &courses {
+        let course_name = if course.name.is_empty() {
+            course.code.clone()
+        } else {
+            course.name.clone()
+        };
+        for hw in &course.homework {
+            if hw.date.is_empty() || hw.text.trim().is_empty() {
+                continue;
+            }
+            homework_items.push(json!({
+                "date": hw.date,
+                "course": course_name,
+                "courseCode": course.code,
+                "text": hw.text,
+            }));
+        }
+        let _ = id;
+    }
+    for n in &c.attendance {
+        if n.date.is_empty() {
+            continue;
+        }
+        let matched_course = courses.values().find(|c| c.code == n.code);
+        let course_name = matched_course
+            .map(|c| {
+                if c.name.is_empty() {
+                    c.code.clone()
+                } else {
+                    c.name.clone()
+                }
+            })
+            .unwrap_or_else(|| n.code.clone());
+        let start = attendance_start
+            .get(&(n.code.clone(), n.date.clone()))
+            .cloned()
+            .unwrap_or_default();
+        note_items.push(json!({
+            "date": n.date,
+            "start": start,
+            "course": course_name,
+            "courseCode": n.code,
+            "topic": n.title,
+            "note": n.detail,
+            "teacher": n.teacher,
+        }));
+    }
+    note_items.sort_by(|a, b| {
+        let da = a["date"].as_str().unwrap_or("");
+        let db = b["date"].as_str().unwrap_or("");
+        db.cmp(da).then_with(|| {
+            sort_key(&b["start"]).cmp(&sort_key(&a["start"]))
+        })
+    });
+    homework_items.sort_by(|a, b| {
+        let da = a["date"].as_str().unwrap_or("");
+        let db = b["date"].as_str().unwrap_or("");
+        db.cmp(da)
+    });
+
     json!({
     "base_url": c.base_url.clone().unwrap_or_default(),
+    "studentGroup": extract_student_group(&c.schedule),
     "lessons": lessons,
+    "notes": note_items,
+    "homeworks": homework_items,
     "exams": exams,
     "messages": messages,
     "meals": c.meals,

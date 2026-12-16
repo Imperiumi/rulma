@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -17,7 +18,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,7 +79,7 @@ private const val DEFAULT_BASE_URL = ""
  */
 @Immutable
 data class SavedPreferences(
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.DARK,
     val baseUrl: String = DEFAULT_BASE_URL,
     val username: String = "",
     val password: String = "",
@@ -338,7 +344,7 @@ class MainActivity : ComponentActivity() {
         val credentials = runCatching { SecureCredentials.load(prefs) }
             .getOrDefault(SecureCredentials.Credentials("", ""))
         return SavedPreferences(
-            themeMode = ThemeMode.fromStorageKey(prefs.getString("theme_mode", null)),
+            themeMode = prefs.getString("theme_mode", null)?.let { ThemeMode.fromStorageKey(it) } ?: ThemeMode.DARK,
             baseUrl = prefs.getString("base_url", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL,
             username = credentials.username,
             password = credentials.password,
@@ -437,7 +443,10 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(OverviewMemory.last != null || firstCached != null)
             }
             var refreshing by remember { mutableStateOf(false) }
-            var selectedTab by remember { mutableIntStateOf(0) }
+            var destination by remember { mutableStateOf(RulmaDestination.Home) }
+            val drawerState = rememberDrawerState(DrawerValue.Closed)
+            val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }
+            val closeDrawer: () -> Unit = { scope.launch { drawerState.close() } }
 
             var openedMessage by remember { mutableStateOf<WilmaMessage?>(null) }
             var openedLesson by remember { mutableStateOf<Lesson?>(null) }
@@ -566,84 +575,135 @@ class MainActivity : ComponentActivity() {
                 if (fetched != null) servers = parseWilmaServers(fetched)
             }
 
-            Scaffold(
+            ModalNavigationDrawer(
+                drawerState = drawerState,
                 modifier = Modifier.fillMaxSize(),
-                topBar = {
-                    TopAppBar(
-                        title = {
-                            Column {
+                drawerContent = {
+                    ModalDrawerSheet(
+                        modifier = Modifier.width(300.dp),
+                        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(dev.rulma.app.ui.theme.RulmaHeaderBlue)
+                                .statusBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 16.dp)
+                        ) {
+                            Text(
+                                "Rulma",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = androidx.compose.ui.graphics.Color.White
+                            )
+                            val sub = listOf(status, baseUrl.substringAfter("://").trimEnd('/'))
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
+                            if (sub.isNotBlank()) {
                                 Text(
-                                    RulmaTab.entries[
-                                        selectedTab.coerceIn(0, RulmaTab.entries.lastIndex)
-                                    ].title,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    status,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    sub,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        },
-                        actions = {
-                            if (refreshing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .padding(horizontal = 16.dp)
-                                        .size(20.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                IconButton(
-                                    onClick = {
-                                        triggerSync(
-                                            baseUrl, username, password, saved.menuUrl
-                                        )
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Refresh,
-                                        contentDescription = "Sync"
-                                    )
-                                }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        DrawerEntry(
+                            label = "Home",
+                            icon = Icons.Filled.Home,
+                            selected = destination == RulmaDestination.Home,
+                            onClick = {
+                                destination = RulmaDestination.Home
+                                closeDrawer()
                             }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface
                         )
-                    )
-                },
-                bottomBar = {
-                    RulmaBottomBar(
-                        selectedTab = selectedTab,
-                        unreadMessages = data.messages.count { it.unread },
-                        onSelectTab = { selectedTab = it }
-                    )
+                        DrawerEntry(
+                            label = "Schedule",
+                            icon = Icons.Filled.DateRange,
+                            selected = destination == RulmaDestination.Schedule,
+                            onClick = {
+                                destination = RulmaDestination.Schedule
+                                closeDrawer()
+                            }
+                        )
+                        DrawerEntry(
+                            label = "Messages",
+                            icon = Icons.Filled.Email,
+                            selected = destination == RulmaDestination.Messages,
+                            trailing = data.messages.count { it.unread }.takeIf { it > 0 }?.toString(),
+                            onClick = {
+                                destination = RulmaDestination.Messages
+                                closeDrawer()
+                            }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        DrawerEntry(
+                            label = "Sync now",
+                            icon = Icons.Filled.Refresh,
+                            selected = false,
+                            onClick = {
+                                closeDrawer()
+                                triggerSync(baseUrl, username, password, saved.menuUrl)
+                            }
+                        )
+                        DrawerEntry(
+                            label = "Account",
+                            icon = Icons.Filled.AccountCircle,
+                            selected = false,
+                            onClick = {
+                                closeDrawer()
+                                showAccountSheet = true
+                            }
+                        )
+                        DrawerEntry(
+                            label = "Settings",
+                            icon = Icons.Filled.Settings,
+                            selected = false,
+                            onClick = {
+                                closeDrawer()
+                                showSettingsSheet = true
+                            }
+                        )
+                    }
                 }
-            ) { pad ->
-                RulmaMainPagerScreen(
-                    selectedTab = selectedTab,
-                    onSelectedTabChange = { selectedTab = it },
+            ) {
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(pad)
-                ) { tab ->
-                    when (tab) {
-                        RulmaTab.Today -> TodayScreen(
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
+                    when (destination) {
+                        RulmaDestination.Home -> HomeScreen(
                             lessons = data.lessons,
                             meals = if (saved.menuUrl.isBlank()) emptyMap() else data.meals,
                             messages = data.messages,
                             exams = data.exams,
+                            baseUrl = baseUrl,
+                            status = status,
+                            refreshing = refreshing,
                             loading = !cacheLoaded,
+                            onMenuClick = openDrawer,
+                            onSyncClick = {
+                                triggerSync(baseUrl, username, password, saved.menuUrl)
+                            },
+                            onMessagesClick = { destination = RulmaDestination.Messages },
                             onLessonClick = { openedLesson = it },
                             onMessageClick = { openMessage(it) },
-                            onSeeMessages = { selectedTab = 2 },
-                            onSeeExams = { selectedTab = 3 },
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        RulmaTab.Schedule -> {
+                        RulmaDestination.Schedule -> Column(modifier = Modifier.fillMaxSize()) {
+                            RulmaSubHeader(
+                                title = "Schedule",
+                                subtitle = status,
+                                refreshing = refreshing,
+                                onMenuClick = openDrawer,
+                                onSyncClick = {
+                                    triggerSync(baseUrl, username, password, saved.menuUrl)
+                                }
+                            )
                             val schedule = remember(data.lessons, data.meals, saved.menuUrl) {
                                 ScheduleUiData(
                                     lessons = data.lessons,
@@ -658,11 +718,20 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        RulmaTab.Messages -> {
+                        RulmaDestination.Messages -> Column(modifier = Modifier.fillMaxSize()) {
+                            RulmaSubHeader(
+                                title = "Messages",
+                                subtitle = status,
+                                refreshing = refreshing,
+                                onMenuClick = openDrawer,
+                                onSyncClick = {
+                                    triggerSync(baseUrl, username, password, saved.menuUrl)
+                                }
+                            )
                             if (data.messages.isEmpty()) {
                                 Box(Modifier.fillMaxSize().padding(20.dp)) {
                                     Text(
-                                        "No messages.",
+                                        if (!cacheLoaded) "Loading…" else "No messages.",
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -674,31 +743,32 @@ class MainActivity : ComponentActivity() {
                                 ) { scrollModifier ->
                                     LazyColumn(
                                         modifier = scrollModifier,
-                                        contentPadding = PaddingValues(bottom = 8.dp)
+                                        contentPadding = PaddingValues(vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         items(data.messages, key = { it.id }) { msg ->
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp)
                                                     .clickable { openMessage(msg) }
-                                                    .defaultMinSize(minHeight = 64.dp)
-                                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                                    .background(
+                                                        MaterialTheme.colorScheme.surfaceContainer,
+                                                        RoundedCornerShape(10.dp)
+                                                    )
+                                                    .padding(horizontal = 14.dp, vertical = 10.dp)
                                             ) {
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
                                                     Text(
-                                                        if (msg.unread) "• ${msg.subject}" else msg.subject,
+                                                        msg.subject,
                                                         style = MaterialTheme.typography.bodyLarge,
-                                                        fontWeight = if (msg.unread) FontWeight.SemiBold else FontWeight.Medium,
+                                                        fontWeight = if (msg.unread) FontWeight.Bold else FontWeight.SemiBold,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
-                                                        color = if (msg.unread) {
-                                                            MaterialTheme.colorScheme.primary
-                                                        } else {
-                                                            MaterialTheme.colorScheme.onSurface
-                                                        },
+                                                        color = MaterialTheme.colorScheme.onSurface,
                                                         modifier = Modifier.weight(1f).padding(end = 8.dp)
                                                     )
                                                     if (msg.date.isNotEmpty()) {
@@ -728,19 +798,11 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 }
                                             }
-                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                                         }
                                     }
                                 }
                             }
                         }
-
-                        RulmaTab.More -> MoreScreen(
-                            exams = data.exams,
-                            onAccountClick = { showAccountSheet = true },
-                            onSettingsClick = { showSettingsSheet = true },
-                            modifier = Modifier.fillMaxSize()
-                        )
                     }
                 }
             }
@@ -1007,6 +1069,31 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+@Composable
+private fun DrawerEntry(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    trailing: String? = null
+) {
+    NavigationDrawerItem(
+        label = { Text(label) },
+        selected = selected,
+        onClick = onClick,
+        icon = { Icon(icon, contentDescription = null) },
+        badge = trailing?.let { { Text(it) } },
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        colors = NavigationDrawerItemDefaults.colors(
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurface
+        )
+    )
 }
 
 @Composable
